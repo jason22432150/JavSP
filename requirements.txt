@@ -1,0 +1,9 @@
+#
+# 注意：
+# 這個專案已改用 `uv` 透過 `pyproject.toml` + `uv.lock` 來管理依賴。
+# 若要建立/同步環境，請優先使用：
+#   uv python install 3.10
+#   uv python pin 3.10
+#   uv sync
+#
+# 此檔案保留是為了相容既有工具鏈；內容不保證與 `uv.lock` 完全一致。

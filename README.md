@@ -55,6 +55,25 @@
 
 如果使用的时候遇到问题也欢迎给我反馈😊
 
+## 開發環境（uv + Python 3.10）
+
+以下以 Windows / PowerShell 為例（建議在專案根目錄執行）。
+
+```powershell
+# 1) 安裝/確認 uv
+uv --version
+
+# 2) 安裝並釘住 Python 3.10（會建立/更新 .python-version）
+uv python install 3.10
+uv python pin 3.10
+
+# 3) 依照 uv.lock 建立/同步虛擬環境（.venv）
+uv sync
+
+# 4) 基本驗證
+uv run javsp -h
+```
+
 ## 问题反馈
 
 如果使用中遇到了 Bug，请[前往 Issue 区反馈](https://github.com/Yuukiy/JavSP/issues)（提问前请先搜索是否已有类似问题）
