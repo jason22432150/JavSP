@@ -7,3 +7,4 @@ def get_cropper(engine: SlimefaceEngine | None) -> Cropper:
         return DefaultCropper()
     if engine.name == 'slimeface':
         return SlimefaceCropper()
+    return DefaultCropper()

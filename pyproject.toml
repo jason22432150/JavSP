@@ -27,7 +27,7 @@ dependencies = [
   "confz>=2.0.1,<3.0.0",
   "pydantic-extra-types>=2.9.0,<3.0.0",
   "pendulum>=3.0.0,<4.0.0",
-  "slimeface>=2024.9.27",
+  "slimeface>=2024.9.27; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
   "pywin32>=306; sys_platform == 'win32'",
   "pywin32-ctypes>=0.2.2; sys_platform == 'win32'",
 ]
@@ -67,7 +67,7 @@ lxml = {extras = ["html-clean"], version = "^5.2.1"}
 confz = "^2.0.1"
 pydantic-extra-types = "^2.9.0"
 pendulum = "^3.0.0"
-slimeface = "^2024.9.27"
+slimeface = {version = "^2024.9.27", markers = "platform_machine == 'x86_64' or platform_machine == 'AMD64'"}
 
 [tool.poetry.scripts]
 javsp = "javsp.__main__:entry"

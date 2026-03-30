@@ -396,7 +396,7 @@ dependencies = [
     { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "pywin32-ctypes", marker = "sys_platform == 'win32'" },
     { name = "requests" },
-    { name = "slimeface" },
+    { name = "slimeface", marker = "platform_machine == 'AMD64' or platform_machine == 'x86_64'" },
     { name = "tqdm" },
 ]
 
@@ -427,7 +427,7 @@ requires-dist = [
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=306" },
     { name = "pywin32-ctypes", marker = "sys_platform == 'win32'", specifier = ">=0.2.2" },
     { name = "requests", specifier = "==2.31.0" },
-    { name = "slimeface", specifier = ">=2024.9.27" },
+    { name = "slimeface", marker = "platform_machine == 'AMD64' or platform_machine == 'x86_64'", specifier = ">=2024.9.27" },
     { name = "tqdm", specifier = "==4.59.0" },
     { name = "types-lxml", marker = "extra == 'dev'", specifier = ">=2024.4.14" },
     { name = "types-pillow", marker = "extra == 'dev'", specifier = ">=10.2.0.20240822" },
