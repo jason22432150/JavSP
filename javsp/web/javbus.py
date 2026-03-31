@@ -35,7 +35,22 @@ def parse_data(movie: MovieInfo):
     if page_title and page_title[0].startswith('404 Page Not Found!'):
         raise MovieNotFoundError(__name__, movie.dvdid)
 
-    container = html.xpath("//div[@class='container']")[0]
+    containers = html.xpath("//div[@class='container']")
+    if not containers:
+        # 版面 class 可能與其他 utility class 並列，放寬匹配
+        containers = html.xpath("//div[contains(@class,'container')]")
+    if not containers:
+        raw = (html.text_content() or '')[:4000]
+        low = raw.lower()
+        if 'just a moment' in low or 'cf-browser-verification' in low or 'checking your browser' in low:
+            raise SiteBlocked('JavBus: 无法通过 Cloudflare 或反爬验证，请更换网络/代理后重试')
+        if 'unusual traffic' in low or 'captcha' in low:
+            raise SiteBlocked('JavBus: 站点返回验证或异常流量页面，请更换 IP 或代理')
+        title_join = ''.join(html.xpath('/html/head/title/text()')).strip()
+        raise WebsiteError(
+            f"javbus: 页面结构与预期不符（缺少 container 区块），可能为拦截页或站点改版。title={title_join[:120]!r}"
+        )
+    container = containers[0]
     title = container.xpath("h3/text()")[0]
     cover = container.xpath("//a[@class='bigImage']/img/@src")[0]
     preview_pics = container.xpath("//div[@id='sample-waterfall']/a/@href")
