@@ -1,5 +1,6 @@
 """从FC2官网抓取数据"""
 import logging
+import re
 
 
 from javsp.web.base import get_html, request_get, resp2html
@@ -11,6 +12,25 @@ from javsp.datatype import MovieInfo
 
 logger = logging.getLogger(__name__)
 base_url = 'https://adult.contents.fc2.com'
+
+# 販売日字串末尾 YYYY/MM/DD（兼容全形冒號與空白）
+_RE_FC2_SALE_DATE = re.compile(r'(\d{4}/\d{2}/\d{2})\s*$')
+
+
+def _fc2_publish_date_from_container(container, dvdid: str) -> str:
+    """自新版／舊版 FC2 商品頁 DOM 取得發行日（YYYY-MM-DD）。"""
+    date_strs = container.xpath("//div[@class='items_article_Releasedate']/p/text()")
+    if not date_strs:
+        date_strs = container.xpath(
+            "//div[contains(@class,'items_article_softDevice')]/p[contains(text(),'販売日')]/text()"
+        )
+    if not date_strs:
+        raise MovieNotFoundError(__name__, dvdid)
+    raw = date_strs[0].strip()
+    m = _RE_FC2_SALE_DATE.search(raw)
+    if not m:
+        raise MovieNotFoundError(__name__, dvdid)
+    return m.group(1).replace('/', '-')
 
 
 def get_movie_score(fc2_id):
@@ -51,13 +71,25 @@ def parse_data(movie: MovieInfo):
     title_arr = container.xpath("//div[@class='items_article_headerInfo']/h3/text()")
     title = ''.join(title_arr)
     thumb_tag = container.xpath("//div[@class='items_article_MainitemThumb']")[0]
-    thumb_pic = thumb_tag.xpath("span/img/@src")[0]
-    duration_str = thumb_tag.xpath("span/p[@class='items_article_info']/text()")[0]
+    thumb_imgs = thumb_tag.xpath("span/img/@src")
+    if not thumb_imgs:
+        thumb_imgs = thumb_tag.xpath(".//img/@src")
+    thumb_pic = thumb_imgs[0]
+    duration_parts = thumb_tag.xpath("span/p[@class='items_article_info']/text()")
+    if not duration_parts:
+        duration_parts = thumb_tag.xpath(".//p[@class='items_article_info']/text()")
+    duration_str = duration_parts[0]
     # FC2没有制作商和发行商的区分，作为个人市场，影片页面的'by'更接近于制作商
-    producer = container.xpath("//li[text()='by ']/a/text()")[0]
+    producer = container.xpath("//li[text()='by ']/a/text()")
+    if not producer:
+        producer = container.xpath(
+            "//div[contains(@class,'items_article_headerInfo')]//a[contains(@href,'/users/')]/text()"
+        )
+    if not producer:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    producer = producer[0]
     genre = container.xpath("//a[@class='tag tagTag']/text()")
-    date_str = container.xpath("//div[@class='items_article_Releasedate']/p/text()")[0]
-    publish_date = date_str[-10:].replace('/', '-')  # '販売日 : 2017/11/30'
+    publish_date = _fc2_publish_date_from_container(container, id_uc)
     preview_pics = container.xpath("//ul[@data-feed='sample-images']/li/a/@href")
 
     if Cfg().crawler.hardworking:

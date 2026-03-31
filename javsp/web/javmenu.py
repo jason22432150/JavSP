@@ -12,6 +12,45 @@ logger = logging.getLogger(__name__)
 base_url = 'https://mrzyx.xyz'
 
 
+def _javmenu_resolve_container(html):
+    """取得影片詳情外層容器（相容舊版 Bootstrap class 與較新版面）。"""
+    nodes = html.xpath("//div[@class='col-md-9 px-0']")
+    if not nodes:
+        nodes = html.xpath(
+            "//div[contains(@class,'col-md-9') and contains(@class,'px-0')]"
+        )
+    if nodes:
+        return nodes[0]
+    # 改以「日期:」列定位（新版可能不再使用 col-md-9）
+    rows = html.xpath("//span[contains(text(),'日期:')]/ancestor::div[contains(@class,'row')][1]")
+    if rows:
+        return rows[0]
+    return None
+
+
+def _javmenu_resolve_title(container):
+    """自容器內解析標題文字。"""
+    title_nodes = container.xpath(
+        ".//div[contains(@class,'col-12') and contains(@class,'mb-3')]//h1//strong/text()"
+    )
+    if title_nodes:
+        title = title_nodes[0]
+    else:
+        parts = container.xpath(
+            ".//div[contains(@class,'col-12') and contains(@class,'mb-3')]//h1//text()"
+        )
+        if parts:
+            title = ''.join(t.strip() for t in parts if t.strip())
+        else:
+            parts = container.xpath(".//h1//text()")
+            title = ''.join(t.strip() for t in parts if t.strip()) if parts else ''
+    if not title:
+        return None
+    title = title.replace('  | JAV目錄大全 | 每日更新', '')
+    title = title.replace(' 免費在線看', '').replace(' 免費AV在線看', '')
+    return title
+
+
 def parse_data(movie: MovieInfo):
     """从网页抓取并解析指定番号的数据
     Args:
@@ -25,12 +64,16 @@ def parse_data(movie: MovieInfo):
         raise MovieNotFoundError(__name__, movie.dvdid)
 
     html = resp2html(r)
-    container = html.xpath("//div[@class='col-md-9 px-0']")[0]
-    title = container.xpath("div[@class='col-12 mb-3']/h1/strong/text()")[0]
+    container = _javmenu_resolve_container(html)
+    if container is None:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    title = _javmenu_resolve_title(container)
+    if not title:
+        raise MovieNotFoundError(__name__, movie.dvdid)
     # 竟然还在标题里插广告，真的疯了。要不是我已经写了抓取器，才懒得维护这个破站
-    title = title.replace('  | JAV目錄大全 | 每日更新', '')
-    title = title.replace(' 免費在線看', '').replace(' 免費AV在線看', '')
     cover_tag = container.xpath("//div[@class='single-video']")
+    if not cover_tag:
+        cover_tag = container.xpath("//div[contains(@class,'single-video')]")
     if len(cover_tag) > 0:
         video_tag = cover_tag[0].find('video')
         # URL首尾竟然也有空格……
@@ -39,10 +82,24 @@ def parse_data(movie: MovieInfo):
         # movie.preview_video = video_tag.find('source').get('src').strip()
     else:
         cover_img_tag = container.xpath("//img[@class='lazy rounded']/@data-src")
+        if not cover_img_tag:
+            cover_img_tag = container.xpath("//img[contains(@class,'lazy') and contains(@class,'rounded')]/@data-src")
         if cover_img_tag:
             movie.cover = cover_img_tag[0].strip()
-    info = container.xpath("//div[@class='card-body']")[0]
-    publish_date = info.xpath("div/span[contains(text(), '日期:')]")[0].getnext().text
+    info_nodes = container.xpath(".//div[contains(@class,'card-body')]")
+    info = None
+    for node in info_nodes:
+        if node.xpath(".//span[contains(text(), '日期:')]"):
+            info = node
+            break
+    if info is None and info_nodes:
+        info = info_nodes[0]
+    if info is None:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    date_row = info.xpath("div/span[contains(text(), '日期:')]")
+    if not date_row:
+        raise MovieNotFoundError(__name__, movie.dvdid)
+    publish_date = date_row[0].getnext().text
     duration = info.xpath("div/span[contains(text(), '時長:')]")[0].getnext().text.replace('分鐘', '')
     producer = info.xpath("div/span[contains(text(), '製作:')]/following-sibling::a/span/text()")
     if producer:
