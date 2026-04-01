@@ -436,7 +436,11 @@ def generate_names(movie: Movie):
                 movie.basename = basename
                 movie.nfo_file = os.path.join(save_dir, Cfg().summarizer.nfo.basename_pattern.format(**copyd) + '.nfo')
                 movie.fanart_file = os.path.join(save_dir, Cfg().summarizer.fanart.basename_pattern.format(**copyd) + '.jpg')
-                movie.poster_file = os.path.join(save_dir, Cfg().summarizer.cover.basename_pattern.format(**copyd) + '.jpg')
+                # FC2 僅使用 fanart，不產生 poster（與一般佈局區隔，避免多餘的直式裁切圖）
+                movie.poster_file = (
+                    None if movie.data_src == 'fc2' else
+                    os.path.join(save_dir, Cfg().summarizer.cover.basename_pattern.format(**copyd) + '.jpg')
+                )
                 return legalize_info()
     else:
         # 以防万一，当整理路径非常深或者标题起始很长一段没有标点符号时，硬性截短生成的名称
@@ -456,7 +460,10 @@ def generate_names(movie: Movie):
 
         movie.nfo_file = os.path.join(save_dir, Cfg().summarizer.nfo.basename_pattern.format(**copyd) + '.nfo')
         movie.fanart_file = os.path.join(save_dir, Cfg().summarizer.fanart.basename_pattern.format(**copyd) + '.jpg')
-        movie.poster_file = os.path.join(save_dir, Cfg().summarizer.cover.basename_pattern.format(**copyd) + '.jpg')
+        movie.poster_file = (
+            None if movie.data_src == 'fc2' else
+            os.path.join(save_dir, Cfg().summarizer.cover.basename_pattern.format(**copyd) + '.jpg')
+        )
 
         return legalize_info()
 
@@ -583,9 +590,11 @@ def RunNormalMode(all_movies):
                 if pic_path != movie.fanart_file:
                     movie.fanart_file = pic_path
                     actual_ext = os.path.splitext(pic_path)[1]
-                    movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+                    if movie.poster_file:
+                        movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
-                process_poster(movie)
+                if movie.poster_file:
+                    process_poster(movie)
 
                 check_step(True)
 
