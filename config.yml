@@ -11,14 +11,16 @@ scanner:
     - 'Carib(beancom)?'
     - '[^a-z\d](f?hd|lt)[^a-z\d]'
   # 整理哪個資料夾下的影片？（此項留空時將在執行時詢問）
-  input_directory: null
+  # input_directory: null
+  input_directory: '\\192.168.50.200\raid\video'
   # 哪些副檔名的檔案應當視為影片？
   filename_extensions: [.3gp, .avi, .f4v, .flv, .iso, .m2ts, .m4v, .mkv, .mov, .mp4, .mpeg, .rm, .rmvb, .ts, .vob, .webm, .wmv, .strm, .mpg]
   # 掃描影片檔案時忽略指定的資料夾
   ignored_folder_name_pattern: ['^\.', '^#recycle$', '^#整理完成$', '^#不要掃描$']
   # 匹配番號時忽略小於指定大小的檔案
   # 格式要求：https://docs.pydantic.dev/2.0/usage/types/bytesize/
-  minimum_size: 232MiB
+  # minimum_size: 232MiB
+  minimum_size: 10MiB
   skip_nfo_dir: yes
   manual: yes
 ################################
@@ -28,7 +30,7 @@ network:
   proxy_server: null
   # 各個站點的免代理位址。位址失效時軟體會自動嘗試取得新位址，你也可以手動設定
   proxy_free:
-    avsox: 'https://avsox.click'
+    avsox: 'https://avsox.click/tw'
     # javbus: 'https://www.seedmm.help'
     javbus: 'https://www.javbus.com'
     javdb: 'https://javdb368.com'
@@ -75,7 +77,7 @@ summarizer:
   # 路徑相關的選項
   path: 
     # 存放影片、封面等檔案的路徑
-    output_folder_pattern: '#整理完成/{actress}/[{num}] {title}'
+    output_folder_pattern: '#整理完成/{num} {title}'
     # 影片、封面、nfo 資訊檔等的檔名將基於下面的規則來建立
     basename_pattern: '{num}'
     # 允許的最長檔案路徑（路徑過長時將據此自動截短標題）
