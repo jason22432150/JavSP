@@ -4,12 +4,13 @@ import sys
 import json
 import time
 import logging
+from dataclasses import dataclass
 from PIL import Image
 from pydantic import ValidationError
 from pydantic_extra_types.pendulum_dt import Duration
 import requests
 import threading
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 sys.stdout.reconfigure(encoding='utf-8')
 
@@ -33,6 +34,15 @@ for handler in root_logger.handlers:
         handler.stream = TqdmOut
 
 logger = logging.getLogger('main')
+
+
+@dataclass
+class CrawlerAttemptReport:
+    """單一抓取器（站點模組）的嘗試結果，供終端摘要顯示。"""
+
+    site: str
+    success: bool
+    detail: str = ''
 
 
 from javsp.lib import resource_path
@@ -80,40 +90,67 @@ def import_crawlers():
 
 # 爬虫是IO密集型任务，可以通过多线程提升效率
 def parallel_crawler(movie: Movie, tqdm_bar=None):
-    """使用多线程抓取不同网站的数据"""
-    def wrapper(parser, info: MovieInfo, retry):
-        """对抓取器函数进行包装，便于更新提示信息和自动重试"""
+    """使用多線程抓取不同網站的資料；回傳 (成功彙總用 dict, 各站嘗試結果列表)。"""
+    outcomes: Dict[str, CrawlerAttemptReport] = {}
+    outcomes_lock = threading.Lock()
+
+    def wrapper(parser, info: MovieInfo, retry: int, site_key: str) -> None:
+        """對抓取器函數包裝：提示、tqdm、重試，並寫入該站結果。"""
         crawler_name = threading.current_thread().name
-        task_info = f'Crawler: {crawler_name}: {info.dvdid}'
+
+        def record_fail(detail: str) -> None:
+            with outcomes_lock:
+                outcomes[site_key] = CrawlerAttemptReport(site_key, False, detail)
+
+        def record_ok() -> None:
+            movie_id = info.dvdid or info.cid
+            logger.debug(f"{crawler_name}: 抓取成功: '{movie_id}': '{info.url}'")
+            setattr(info, 'success', True)
+            url_note = (info.url or '').strip()
+            with outcomes_lock:
+                outcomes[site_key] = CrawlerAttemptReport(site_key, True, url_note)
+            if isinstance(tqdm_bar, tqdm):
+                tqdm_bar.set_description(f'{crawler_name}: 抓取完成')
+
         for cnt in range(retry):
             try:
                 parser(info)
-                movie_id = info.dvdid or info.cid
-                logger.debug(f"{crawler_name}: 抓取成功: '{movie_id}': '{info.url}'")
-                setattr(info, 'success', True)
-                if isinstance(tqdm_bar, tqdm):
-                    tqdm_bar.set_description(f'{crawler_name}: 抓取完成')
-                break
+                record_ok()
+                return
             except MovieNotFoundError as e:
                 logger.debug(e)
-                break
+                record_fail('站上未找到此番號或頁面')
+                return
             except MovieDuplicateError as e:
                 logger.exception(e)
-                break
+                record_fail(str(e))
+                return
             except (SiteBlocked, SitePermissionError, CredentialError) as e:
                 logger.error(e)
-                break
+                record_fail(str(e))
+                return
             except WebsiteError as e:
                 logger.warning('%s: %s', crawler_name, e)
+                record_fail(str(e))
                 if isinstance(tqdm_bar, tqdm):
                     tqdm_bar.set_description(f'{crawler_name}: {e}')
-                break
+                return
             except requests.exceptions.RequestException as e:
-                logger.debug(f'{crawler_name}: 网络错误，正在重试 ({cnt+1}/{retry}): \n{repr(e)}')
+                logger.debug(
+                    f'{crawler_name}: 网络错误，正在重试 ({cnt+1}/{retry}): \n{repr(e)}'
+                )
                 if isinstance(tqdm_bar, tqdm):
                     tqdm_bar.set_description(f'{crawler_name}: 网络错误，正在重试')
+                if cnt + 1 >= retry:
+                    record_fail(f'網路錯誤（已重試 {retry} 次）')
+                    return
             except Exception as e:
                 logger.exception(e)
+                if cnt + 1 >= retry:
+                    record_fail(f'未預期錯誤: {e!s}'[:200])
+                    return
+        if not hasattr(info, 'success'):
+            record_fail('未取得資料（重試結束）')
 
     # 根据影片的数据源获取对应的抓取器
     crawler_mods: List[CrawlerID] = Cfg().crawler.selection[movie.data_src]
@@ -126,23 +163,38 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
             i.dvdid = None
         for i in Cfg().crawler.selection.normal:
             all_info[i.value] = MovieInfo(movie.dvdid)
-    thread_pool = []
+    planned_order = list(all_info.keys())
+    thread_meta: List[Tuple[threading.Thread, str]] = []
     for mod_partial, info in all_info.items():
         mod = f"javsp.web.{mod_partial}"
         parser = getattr(sys.modules[mod], 'parse_data')
         # 将all_info中的info实例传递给parser，parser抓取完成后，info实例的值已经完成更新
         # TODO: 抓取器如果带有parse_data_raw，说明它已经自行进行了重试处理，此时将重试次数设置为1
         if hasattr(sys.modules[mod], 'parse_data_raw'):
-            th = threading.Thread(target=wrapper, name=mod, args=(parser, info, 1))
+            th = threading.Thread(
+                target=wrapper, name=mod, args=(parser, info, 1, mod_partial)
+            )
         else:
-            th = threading.Thread(target=wrapper, name=mod, args=(parser, info, Cfg().network.retry))
+            th = threading.Thread(
+                target=wrapper,
+                name=mod,
+                args=(parser, info, Cfg().network.retry, mod_partial),
+            )
         th.start()
-        thread_pool.append(th)
+        thread_meta.append((th, mod_partial))
     # 等待所有线程结束
     timeout = Cfg().network.retry * Cfg().network.timeout.total_seconds()
-    for th in thread_pool:
-        th: threading.Thread
+    for th, _sk in thread_meta:
         th.join(timeout=timeout)
+    for th, site_key in thread_meta:
+        if th.is_alive():
+            with outcomes_lock:
+                outcomes.setdefault(
+                    site_key,
+                    CrawlerAttemptReport(
+                        site_key, False, '執行逾時（執行緒未於時限內結束）'
+                    ),
+                )
     # 根据抓取结果更新影片类型判定
     if movie.data_src == 'cid' and movie.dvdid:
         titles = [all_info[i].title for i in Cfg().crawler.selection[movie.data_src]]
@@ -160,7 +212,47 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         del info.success
     # 删除all_info中键名中的'web.'
     all_info = {k[4:]:v for k,v in all_info.items()}
-    return all_info
+    ordered_reports = [
+        outcomes[k]
+        if k in outcomes
+        else CrawlerAttemptReport(k, False, '無回報狀態')
+        for k in planned_order
+    ]
+    return all_info, ordered_reports
+
+
+def print_crawl_session_summary(
+    session: List[Tuple[str, str, List[CrawlerAttemptReport]]],
+) -> None:
+    """於程式結束整理流程時，在終端印出每部片、各抓取模組的成功／失敗摘要。"""
+    if not session:
+        return
+    sep = '=' * 72
+    print()
+    print(sep)
+    print('抓取結果摘要（各站並發；模組名對應 config 中 crawler.selection）')
+    print(sep)
+    for dvd_label, data_src, reports in session:
+        print(f'\n• 番號 / 識別: {dvd_label}    （data_src={data_src}）')
+        ok_sites = [r for r in reports if r.success]
+        bad_sites = [r for r in reports if not r.success]
+        if ok_sites:
+            print('  【成功】有抓到資料：')
+            for r in ok_sites:
+                if r.detail:
+                    disp = r.detail if len(r.detail) <= 100 else r.detail[:97] + '...'
+                    print(f'    {Fore.GREEN}- {r.site}:{Style.RESET_ALL} {disp}')
+                else:
+                    print(f'    {Fore.GREEN}- {r.site}{Style.RESET_ALL}')
+        if bad_sites:
+            print('  【失敗】：')
+            for r in bad_sites:
+                print(f'    {Fore.RED}- {r.site}:{Style.RESET_ALL} {r.detail}')
+        if not ok_sites and not bad_sites:
+            print('  （無抓取站紀錄）')
+    print()
+    print(sep)
+    print()
 
 
 def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
@@ -443,99 +535,102 @@ def RunNormalMode(all_movies):
         total_step += 1
 
     return_movies = []
-    for movie in outer_bar:
-        try:
-            # 初始化本次循环要整理影片任务
-            filenames = [os.path.split(i)[1] for i in movie.files]
-            logger.info('正在整理: ' + ', '.join(filenames))
-            inner_bar = tqdm(total=total_step, desc='步骤', ascii=True, leave=False)
-            # 依次执行各个步骤
-            inner_bar.set_description(f'启动并发任务')
-            all_info = parallel_crawler(movie, inner_bar)
-            msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
-            check_step(all_info, msg)
+    crawl_session: List[Tuple[str, str, List[CrawlerAttemptReport]]] = []
+    try:
+        for movie in outer_bar:
+            try:
+                # 初始化本次循环要整理影片任务
+                filenames = [os.path.split(i)[1] for i in movie.files]
+                logger.info('正在整理: ' + ', '.join(filenames))
+                inner_bar = tqdm(total=total_step, desc='步骤', ascii=True, leave=False)
+                # 依次执行各个步骤
+                inner_bar.set_description(f'启动并发任务')
+                all_info, crawl_reports = parallel_crawler(movie, inner_bar)
+                label = movie.dvdid or (movie.cid if movie.cid else '?')
+                crawl_session.append((label, movie.data_src, crawl_reports))
+                msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
+                check_step(all_info, msg)
 
-            inner_bar.set_description('汇总数据')
-            has_required_keys = info_summary(movie, all_info)
-            check_step(has_required_keys)
+                inner_bar.set_description('汇总数据')
+                has_required_keys = info_summary(movie, all_info)
+                check_step(has_required_keys)
 
-            if Cfg().translator.engine:
-                inner_bar.set_description('翻译影片信息')
-                success = translate_movie_info(movie.info)
-                check_step(success)
+                if Cfg().translator.engine:
+                    inner_bar.set_description('翻译影片信息')
+                    success = translate_movie_info(movie.info)
+                    check_step(success)
 
-            generate_names(movie)
-            check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
-            if not os.path.exists(movie.save_dir):
-                os.makedirs(movie.save_dir)
+                generate_names(movie)
+                check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
+                if not os.path.exists(movie.save_dir):
+                    os.makedirs(movie.save_dir)
 
-            inner_bar.set_description('下载封面图片')
-            if Cfg().summarizer.cover.highres:
-                cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
-            else:
-                cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-            check_step(cover_dl, '下载封面图片失败')
-            cover, pic_path = cover_dl
-            # 确保实际下载的封面的url与即将写入到movie.info中的一致
-            if cover != movie.info.cover:
-                movie.info.cover = cover
-            # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
-            if pic_path != movie.fanart_file:
-                movie.fanart_file = pic_path
-                actual_ext = os.path.splitext(pic_path)[1]
-                movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+                inner_bar.set_description('下载封面图片')
+                if Cfg().summarizer.cover.highres:
+                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
+                else:
+                    cover_dl = download_cover(movie.info.covers, movie.fanart_file)
+                check_step(cover_dl, '下载封面图片失败')
+                cover, pic_path = cover_dl
+                # 确保实际下载的封面的url与即将写入到movie.info中的一致
+                if cover != movie.info.cover:
+                    movie.info.cover = cover
+                # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
+                if pic_path != movie.fanart_file:
+                    movie.fanart_file = pic_path
+                    actual_ext = os.path.splitext(pic_path)[1]
+                    movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
-            process_poster(movie)
+                process_poster(movie)
 
-            check_step(True)
+                check_step(True)
 
-            if Cfg().summarizer.extra_fanarts.enabled:
-                scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                inner_bar.set_description('下载剧照')
-                if movie.info.preview_pics:
-                    extrafanartdir = movie.save_dir + '/extrafanart'
-                    # 重跑整理時目錄可能已存在
-                    os.makedirs(extrafanartdir, exist_ok=True)
-                    for (id, pic_url) in enumerate(movie.info.preview_pics):
-                        inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
+                if Cfg().summarizer.extra_fanarts.enabled:
+                    scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
+                    inner_bar.set_description('下载剧照')
+                    if movie.info.preview_pics:
+                        extrafanartdir = movie.save_dir + '/extrafanart'
+                        # 重跑整理時目錄可能已存在
+                        os.makedirs(extrafanartdir, exist_ok=True)
+                        for (id, pic_url) in enumerate(movie.info.preview_pics):
+                            inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
                                                                                                                                 
-                        fanart_destination = f"{extrafanartdir}/{id}.png"
-                        try:
-                            info = download(pic_url, fanart_destination)
-                            if valid_pic(fanart_destination):
-                                # 使用實際下載路徑；rate 在 tqdm 極短下載時可能為 None
-                                filesize = get_fmt_size(fanart_destination)
-                                width, height = get_pic_size(fanart_destination)
-                                elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
-                                rate = info.get('rate')
-                                speed = (get_fmt_size(rate) + '/s') if rate is not None else 'N/A'
-                                logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                            else:
+                            fanart_destination = f"{extrafanartdir}/{id}.png"
+                            try:
+                                info = download(pic_url, fanart_destination)
+                                if valid_pic(fanart_destination):
+                                    # 使用實際下載路徑；rate 在 tqdm 極短下載時可能為 None
+                                    filesize = get_fmt_size(fanart_destination)
+                                    width, height = get_pic_size(fanart_destination)
+                                    elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
+                                    rate = info.get('rate')
+                                    speed = (get_fmt_size(rate) + '/s') if rate is not None else 'N/A'
+                                    logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
+                                else:
+                                    check_step(False, f"下载剧照{id}: {pic_url}失败")
+                            except:
                                 check_step(False, f"下载剧照{id}: {pic_url}失败")
-                        except:
-                            check_step(False, f"下载剧照{id}: {pic_url}失败")
-                        time.sleep(scrape_interval)
-                check_step(True)
+                            time.sleep(scrape_interval)
+                    check_step(True)
 
-            inner_bar.set_description('写入NFO')
-            write_nfo(movie.info, movie.nfo_file)
-            check_step(True)
-            if Cfg().summarizer.move_files:
-                inner_bar.set_description('移动影片文件')
-                movie.rename_files(Cfg().summarizer.path.hard_link)
+                inner_bar.set_description('写入NFO')
+                write_nfo(movie.info, movie.nfo_file)
                 check_step(True)
-                logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
-            else:
-                logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
+                if Cfg().summarizer.move_files:
+                    inner_bar.set_description('移动影片文件')
+                    movie.rename_files(Cfg().summarizer.path.hard_link)
+                    check_step(True)
+                    logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
+                else:
+                    logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
 
-            if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
-                time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
-            return_movies.append(movie)
-        # except Exception as e:
-        #     logger.debug(e, exc_info=True)
-        #     logger.error(f'整理失败: {e}')
-        finally:
-            inner_bar.close()
+                if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
+                    time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
+                return_movies.append(movie)
+            finally:
+                inner_bar.close()
+    finally:
+        print_crawl_session_summary(crawl_session)
     return return_movies
 
 
