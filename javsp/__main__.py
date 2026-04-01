@@ -549,7 +549,11 @@ def RunNormalMode(all_movies):
                 label = movie.dvdid or (movie.cid if movie.cid else '?')
                 crawl_session.append((label, movie.data_src, crawl_reports))
                 msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
-                check_step(all_info, msg)
+                # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
+                if not all_info:
+                    logger.error(msg.strip())
+                    continue
+                inner_bar.update()
 
                 inner_bar.set_description('汇总数据')
                 has_required_keys = info_summary(movie, all_info)
