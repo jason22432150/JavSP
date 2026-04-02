@@ -131,6 +131,8 @@ class PathSummarize(BaseConfig):
     length_by_byte: bool
     max_actress_count: PositiveInt = 10
     hard_link: bool
+    # 當目標影片檔已存在時，將後續檔案移到此「固定資料夾」（全庫集中一處）；相對路徑相對於執行時 cwd。null 則拋出 FileExistsError
+    duplicate_video_folder: Path | None = None
 
 class TitleSummarize(BaseConfig):
     remove_trailing_actor_name: bool

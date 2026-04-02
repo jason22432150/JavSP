@@ -13,6 +13,27 @@ from javsp.lib import resource_path, detect_special_attr
 logger = logging.getLogger(__name__)
 filemove_logger = logging.getLogger('filemove')
 
+
+def _unique_path_in_central_duplicate_folder(intended_dst: str, dup_root: str) -> str:
+    """當 intended_dst 已被佔用時，在集中重複資料夾 dup_root 下產生尚未存在的目標路徑。
+
+    檔名與 intended_dst 的檔名相同；若該檔已存在則依序嘗試 ``name (2).ext``、``name (3).ext`` …。
+    """
+    dup_root = os.path.abspath(dup_root)
+    os.makedirs(dup_root, exist_ok=True)
+    base_name = os.path.basename(intended_dst)
+    stem, ext = os.path.splitext(base_name)
+    candidate = os.path.join(dup_root, base_name)
+    if not os.path.exists(os.path.abspath(candidate)):
+        return candidate
+    n = 2
+    while n < 100000:
+        candidate = os.path.join(dup_root, f'{stem} ({n}){ext}')
+        if not os.path.exists(os.path.abspath(candidate)):
+            return candidate
+        n += 1
+    raise OSError(f'無法在重複影片資料夾內產生不重複檔名: {dup_root}')
+
 class MovieInfo:
     def __init__(self, dvdid: str = None, /, *, cid: str = None, from_file=None):
         """
@@ -168,18 +189,28 @@ class Movie:
         return __class__.__name__ + expression
 
     def rename_files(self, use_hardlink: bool = False) -> None:
-        """根据命名规则移动（重命名）影片文件"""
-        def move_file(src:str, dst:str):
-            """移动（重命名）文件并记录信息到日志"""
+        """根據命名規則移動（重命名）影片檔案。目標已存在且設定了 duplicate_video_folder 時，改存至該集中資料夾。"""
+        def move_file(src: str, dst: str):
+            """移動（重命名）檔案並記錄到日誌"""
+            dup_pool = Cfg().summarizer.path.duplicate_video_folder
             abs_dst = os.path.abspath(dst)
-            # shutil.move might overwrite dst file
             if os.path.exists(abs_dst):
-                raise FileExistsError(f'File exists: {abs_dst}')
-            if (use_hardlink):
+                if dup_pool is not None:
+                    dup_root = os.path.abspath(os.fspath(dup_pool))
+                    dst = _unique_path_in_central_duplicate_folder(dst, dup_root)
+                    abs_dst = os.path.abspath(dst)
+                    logger.info(f'目標檔已存在，改存至集中重複資料夾: "{abs_dst}"')
+                else:
+                    raise FileExistsError(f'File exists: {abs_dst}')
+            if use_hardlink:
                 os.link(src, abs_dst)
             else:
                 shutil.move(src, abs_dst)
-            src_rel = os.path.relpath(src)
+            try:
+                src_rel = os.path.relpath(src)
+            except ValueError:
+                # Windows：來源與 cwd 不同磁碟機時 relpath 會失敗，改顯示絕對路徑
+                src_rel = src
             dst_name = os.path.basename(dst)
             logger.info(f"重命名文件: '{src_rel}' -> '...{os.sep}{dst_name}'")
             # 目前StreamHandler并未设置filter，为了避免显示中出现重复的日志，这里暂时只能用debug级别

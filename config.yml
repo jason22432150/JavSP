@@ -11,12 +11,12 @@ scanner:
     - 'Carib(beancom)?'
     - '[^a-z\d](f?hd|lt)[^a-z\d]'
   # 整理哪個資料夾下的影片？（此項留空時將在執行時詢問）
-  input_directory: null
-  # input_directory: '\\192.168.50.200\raid\video'
+  # input_directory: null
+  input_directory: '\\192.168.50.200\raid\emby\restricted\FC2'
   # 哪些副檔名的檔案應當視為影片？
   filename_extensions: [.3gp, .avi, .f4v, .flv, .iso, .m2ts, .m4v, .mkv, .mov, .mp4, .mpeg, .rm, .rmvb, .ts, .vob, .webm, .wmv, .strm, .mpg]
   # 掃描影片檔案時忽略指定的資料夾
-  ignored_folder_name_pattern: ['^\.', '^#recycle$', '^#整理完成$', '^#不要掃描$']
+  ignored_folder_name_pattern: ['^\.', '^#recycle$', '^#整理完成$', '^#整理完成2$', '^#不要掃描$']
   # 匹配番號時忽略小於指定大小的檔案
   # 格式要求：https://docs.pydantic.dev/2.0/usage/types/bytesize/
   # minimum_size: 232MiB
@@ -88,6 +88,9 @@ summarizer:
     max_actress_count: 10
     # 是否以硬連結方式整理檔案？硬連結可以節省空間，但不是所有檔案系統都支援
     hard_link: false
+    # 當目標影片檔（例如 {num}.mp4）已存在時：設為「同一個」集中資料夾路徑（絕對或相對於執行時 cwd），所有重複檔案都移入此處便於日後整理；
+    # 若該資料夾內檔名仍衝突，會自動加上「 (2)」「 (3)」等後綴。設為 null 則維持舊行為並拋出錯誤。
+    duplicate_video_folder: '#重複影片'
 
   # 標題處理
   title:
