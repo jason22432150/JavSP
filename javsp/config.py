@@ -210,6 +210,41 @@ class Translator(BaseConfig):
     engine: TranslateEngine = Field(..., discriminator='name')
     fields: TranslateField
 
+class ExcelSortOrder(str, Enum):
+    """Excel 報表列排序方向（程式寫入前依欄位排序）。"""
+
+    asc = 'asc'
+    desc = 'desc'
+
+
+ExcelReportSortBy: TypeAlias = Literal[
+    'num',
+    'publish_date',
+    'score',
+    'title',
+    'producer',
+    'publisher',
+    'serial',
+    'director',
+    'duration',
+    'save_dir',
+    'data_src',
+]
+
+
+class ExcelReport(BaseConfig):
+    """刮削完成後匯出單一 xlsx 報表（每部成功整理的影片一列）。"""
+
+    enabled: bool = False
+    # 相對於掃描根目錄（執行時 cwd）的路徑，或絕對路徑
+    output_path: str = 'JavSP_scrape_report.xlsx'
+    sort_by: ExcelReportSortBy = 'publish_date'
+    sort_order: ExcelSortOrder = ExcelSortOrder.desc
+    sheet_name: str = '刮削紀錄'
+    # 啟用後寫入 Excel 自動篩選，便於在試算表軟體內再排序／篩選
+    auto_filter: bool = True
+
+
 class Other(BaseConfig):
     interactive: bool
     check_update: bool
@@ -227,11 +262,17 @@ def get_config_source():
     sources.append(CLArgSource(prefix='o'))
     return sources
 
+def _default_excel_report() -> ExcelReport:
+    """舊版 config 未含 excel_report 區塊時使用（與類別欄位預設一致）。"""
+    return ExcelReport()
+
+
 class Cfg(BaseConfig):
     scanner: Scanner
     network: Network
     crawler: Crawler
     summarizer: Summarizer
     translator: Translator
+    excel_report: ExcelReport = Field(default_factory=_default_excel_report)
     other: Other
     CONFIG_SOURCES=get_config_source()

@@ -56,6 +56,7 @@ from javsp.web.exceptions import *
 from javsp.web.translate import translate_movie_info
 
 from javsp.config import Cfg, CrawlerID
+from javsp.excel_export import write_scrape_excel
 from javsp.prompt import prompt
 
 actressAliasMap = {}
@@ -734,7 +735,14 @@ def entry():
     logger.info(f'扫描影片文件：共找到 {movie_count} 部影片')
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
-    RunNormalMode(recognized + recognize_fail)
+    processed = RunNormalMode(recognized + recognize_fail)
+    excel_path = write_scrape_excel(processed)
+    if excel_path:
+        print()
+        print('=' * 72)
+        print(f'Excel 報表輸出路徑: {excel_path}')
+        print('=' * 72)
+        print()
 
     sys.exit(0)
 

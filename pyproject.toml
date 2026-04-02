@@ -31,6 +31,7 @@ dependencies = [
   "slimeface>=2024.9.27; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
   "pywin32>=306; sys_platform == 'win32'",
   "pywin32-ctypes>=0.2.2; sys_platform == 'win32'",
+  "openpyxl>=3.1.2,<4.0.0",
 ]
 
 [project.optional-dependencies]

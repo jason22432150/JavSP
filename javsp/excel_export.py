@@ -1,0 +1,185 @@
+"""刮削結果匯出為 Excel（openpyxl）。"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from typing import Any, Dict, List
+
+from javsp.config import Cfg, ExcelSortOrder
+from javsp.datatype import Movie
+
+logger = logging.getLogger(__name__)
+
+# 內部欄位鍵 → （表頭顯示名, 寫入順序）
+_EXCEL_COLUMNS: List[tuple[str, str]] = [
+    ('num', '番號'),
+    ('data_src', '資料來源'),
+    ('title', '標題'),
+    ('publish_date', '發行日期'),
+    ('score', '評分'),
+    ('actress', '女優'),
+    ('producer', '片商'),
+    ('publisher', '發行商'),
+    ('serial', '系列'),
+    ('director', '導演'),
+    ('duration', '時長'),
+    ('genre', '類型'),
+    ('save_dir', '儲存資料夾'),
+    ('url', '頁面 URL'),
+    ('nfo_file', 'NFO 路徑'),
+]
+
+
+def _join_list(val: Any) -> str:
+    if val is None:
+        return ''
+    if isinstance(val, list):
+        return ','.join(str(x) for x in val if x is not None)
+    return str(val)
+
+
+def movie_to_row(movie: Movie) -> Dict[str, Any]:
+    """將已刮削的 Movie 轉成寫入 Excel 的一列字典。"""
+    info = movie.info
+    if info is None:
+        raise ValueError('movie.info 不可為空')
+    num = info.dvdid or info.cid or ''
+    return {
+        'num': num,
+        'data_src': movie.data_src or '',
+        'title': info.title or '',
+        'publish_date': (info.publish_date or '').strip(),
+        'score': info.score if info.score is not None else '',
+        'actress': _join_list(info.actress),
+        'producer': info.producer or '',
+        'publisher': info.publisher or '',
+        'serial': info.serial or '',
+        'director': info.director or '',
+        'duration': info.duration or '',
+        'genre': _join_list(info.genre_norm or info.genre),
+        'save_dir': movie.save_dir or '',
+        'url': info.url or '',
+        'nfo_file': movie.nfo_file or '',
+    }
+
+
+_SCORE_NUM = re.compile(r'^-?\d+(\.\d+)?$')
+
+
+def _parse_score(raw: str) -> float:
+    s = str(raw).strip().replace(',', '.')
+    if not s or s == '0':
+        return float('-inf')
+    if _SCORE_NUM.match(s):
+        return float(s)
+    return float('-inf')
+
+
+def _is_empty_date(val: str) -> bool:
+    """無發行日或佔位日期視為空，排序時固定置於最後。"""
+    v = (val or '').strip()
+    return not v or v == '0000-00-00'
+
+
+def sort_scrape_rows(
+    rows: List[Dict[str, Any]],
+    sort_by: str,
+    order: ExcelSortOrder,
+) -> List[Dict[str, Any]]:
+    """依設定欄位排序；日期與評分欄位將空值／無效值置於最後。"""
+    if not rows:
+        return rows
+    descending = order == ExcelSortOrder.desc
+
+    if sort_by == 'publish_date':
+        dated = [r for r in rows if not _is_empty_date(str(r.get('publish_date', '')))]
+        nodate = [r for r in rows if _is_empty_date(str(r.get('publish_date', '')))]
+        dated.sort(key=lambda r: str(r.get('publish_date', '')), reverse=descending)
+        return dated + nodate
+
+    if sort_by == 'score':
+        scored = []
+        nosc = []
+        for r in rows:
+            v = r.get('score', '')
+            if v is None or str(v).strip() == '':
+                nosc.append(r)
+            else:
+                scored.append(r)
+        scored.sort(key=lambda r: _parse_score(str(r.get('score', ''))), reverse=descending)
+        return scored + nosc
+
+    def str_key(r: Dict[str, Any]) -> str:
+        v = r.get(sort_by, '')
+        return str(v) if v is not None else ''
+
+    out = list(rows)
+    out.sort(key=str_key, reverse=descending)
+    return out
+
+
+def write_scrape_excel(movies: List[Movie]) -> str | None:
+    """
+    將成功刮削的影片列表寫入設定中的 xlsx 檔。
+
+    Returns:
+        寫入的絕對路徑；未啟用或無資料時回傳 None。
+    """
+    cfg = Cfg().excel_report
+    if not cfg.enabled:
+        return None
+    if not movies:
+        logger.info('Excel 報表：無成功刮削的影片，略過寫入')
+        return None
+
+    try:
+        from openpyxl import Workbook
+        from openpyxl.utils import get_column_letter
+    except ImportError as e:
+        logger.error('Excel 報表需要 openpyxl，請執行 uv sync 安裝依賴: %s', e)
+        return None
+
+    rows: List[Dict[str, Any]] = []
+    for m in movies:
+        try:
+            rows.append(movie_to_row(m))
+        except ValueError as e:
+            logger.warning('Excel 報表：略過異常項目 %s', e)
+
+    if not rows:
+        logger.info('Excel 報表：無可匯出列，略過寫入')
+        return None
+
+    rows = sort_scrape_rows(rows, cfg.sort_by, cfg.sort_order)
+
+    out_rel = cfg.output_path.strip() or 'JavSP_scrape_report.xlsx'
+    out_abs = os.path.abspath(out_rel)
+    parent = os.path.dirname(out_abs)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = cfg.sheet_name[:31] if cfg.sheet_name else 'Sheet'
+
+    headers = [c[1] for c in _EXCEL_COLUMNS]
+    ws.append(headers)
+
+    keys = [c[0] for c in _EXCEL_COLUMNS]
+    for r in rows:
+        ws.append([r.get(k, '') for k in keys])
+
+    if cfg.auto_filter and ws.max_row >= 1:
+        last_col = get_column_letter(len(headers))
+        ws.auto_filter.ref = f'A1:{last_col}{ws.max_row}'
+
+    ws.freeze_panes = 'A2'
+
+    for idx, (_, _title) in enumerate(_EXCEL_COLUMNS, start=1):
+        letter = get_column_letter(idx)
+        ws.column_dimensions[letter].width = min(48, max(10, len(_title) + 2))
+
+    wb.save(out_abs)
+    logger.info('Excel 報表已寫入: %s（共 %s 列）', out_abs, len(rows))
+    return out_abs

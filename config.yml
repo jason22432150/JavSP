@@ -11,8 +11,8 @@ scanner:
     - 'Carib(beancom)?'
     - '[^a-z\d](f?hd|lt)[^a-z\d]'
   # 整理哪個資料夾下的影片？（此項留空時將在執行時詢問）
-  # input_directory: null
-  input_directory: '\\192.168.50.200\raid\video'
+  input_directory: null
+  # input_directory: '\\192.168.50.200\raid\video'
   # 哪些副檔名的檔案應當視為影片？
   filename_extensions: [.3gp, .avi, .f4v, .flv, .iso, .m2ts, .m4v, .mkv, .mov, .mp4, .mpeg, .rm, .rmvb, .ts, .vob, .webm, .wmv, .strm, .mpg]
   # 掃描影片檔案時忽略指定的資料夾
@@ -77,7 +77,7 @@ summarizer:
   # 路徑相關的選項
   path: 
     # 存放影片、封面等檔案的路徑
-    output_folder_pattern: '#整理完成/{num} {title}'
+    output_folder_pattern: '#整理完成/[{num}] {title}'
     # 影片、封面、nfo 資訊檔等的檔名將基於下面的規則來建立
     basename_pattern: '{num}'
     # 允許的最長檔案路徑（路徑過長時將據此自動截短標題）
@@ -191,6 +191,17 @@ translator:
     # 是否翻譯劇情簡介
     plot: true
   
+################################
+# 刮削完成後匯出單一 Excel（每部成功整理的影片一列）；排序為寫入前依欄位排序，並可開啟自動篩選在試算表內再排序
+excel_report:
+  enabled: true
+  output_path: 'JavSP_scrape_report.xlsx'
+  # 可選：num, publish_date, score, title, producer, publisher, serial, director, duration, save_dir, data_src
+  sort_by: publish_date
+  sort_order: desc
+  sheet_name: '刮削紀錄'
+  auto_filter: true
+
 ################################
 other:
   # 是否在 stdin／stdout 進行互動
