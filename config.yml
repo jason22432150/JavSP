@@ -192,11 +192,11 @@ translator:
     plot: true
   
 ################################
-# 刮削完成後匯出單一 Excel（每部成功整理的影片一列）；排序為寫入前依欄位排序，並可開啟自動篩選在試算表內再排序
+# 刮削完成後匯出單一 Excel（每部處理的影片一列，含是否成功與失敗原因）；排序為寫入前依欄位排序，並可開啟自動篩選在試算表內再排序
 excel_report:
   enabled: true
   output_path: 'JavSP_scrape_report.xlsx'
-  # 可選：num, publish_date, score, title, producer, publisher, serial, director, duration, save_dir, data_src
+  # 可選：scrape_success, fail_reason, num, publish_date, score, title, producer, publisher, serial, director, duration, save_dir, data_src
   sort_by: publish_date
   sort_order: desc
   sheet_name: '刮削紀錄'

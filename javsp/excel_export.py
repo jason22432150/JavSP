@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from dataclasses import dataclass
 from typing import Any, Dict, List
 
 from javsp.config import Cfg, ExcelSortOrder
@@ -11,9 +12,21 @@ from javsp.datatype import Movie
 
 logger = logging.getLogger(__name__)
 
+
+@dataclass
+class ScrapeExcelRecord:
+    """單部影片在 Excel 報表中的一筆紀錄（含刮削成敗）。"""
+
+    movie: Movie
+    scrape_success: bool
+    fail_reason: str = ''
+
+
 # 內部欄位鍵 → （表頭顯示名, 寫入順序）
 _EXCEL_COLUMNS: List[tuple[str, str]] = [
     ('num', '番號'),
+    ('scrape_success', '是否成功'),
+    ('fail_reason', '失敗原因'),
     ('data_src', '資料來源'),
     ('title', '標題'),
     ('publish_date', '發行日期'),
@@ -39,29 +52,38 @@ def _join_list(val: Any) -> str:
     return str(val)
 
 
-def movie_to_row(movie: Movie) -> Dict[str, Any]:
-    """將已刮削的 Movie 轉成寫入 Excel 的一列字典。"""
-    info = movie.info
-    if info is None:
-        raise ValueError('movie.info 不可為空')
-    num = info.dvdid or info.cid or ''
-    return {
-        'num': num,
-        'data_src': movie.data_src or '',
-        'title': info.title or '',
-        'publish_date': (info.publish_date or '').strip(),
-        'score': info.score if info.score is not None else '',
-        'actress': _join_list(info.actress),
-        'producer': info.producer or '',
-        'publisher': info.publisher or '',
-        'serial': info.serial or '',
-        'director': info.director or '',
-        'duration': info.duration or '',
-        'genre': _join_list(info.genre_norm or info.genre),
-        'save_dir': movie.save_dir or '',
-        'url': info.url or '',
-        'nfo_file': movie.nfo_file or '',
-    }
+def _empty_row() -> Dict[str, Any]:
+    return {k: '' for k, _ in _EXCEL_COLUMNS}
+
+
+def record_to_row(rec: ScrapeExcelRecord) -> Dict[str, Any]:
+    """將單筆紀錄轉成寫入 Excel 的一列字典。"""
+    row = _empty_row()
+    row['scrape_success'] = '是' if rec.scrape_success else '否'
+    row['fail_reason'] = (rec.fail_reason or '').strip() if not rec.scrape_success else ''
+
+    m = rec.movie
+    info = m.info
+    if info is not None:
+        row['num'] = info.dvdid or info.cid or m.dvdid or m.cid or ''
+        row['data_src'] = m.data_src or ''
+        row['title'] = info.title or ''
+        row['publish_date'] = (info.publish_date or '').strip()
+        row['score'] = info.score if info.score is not None else ''
+        row['actress'] = _join_list(info.actress)
+        row['producer'] = info.producer or ''
+        row['publisher'] = info.publisher or ''
+        row['serial'] = info.serial or ''
+        row['director'] = info.director or ''
+        row['duration'] = info.duration or ''
+        row['genre'] = _join_list(info.genre_norm or info.genre)
+        row['save_dir'] = m.save_dir or ''
+        row['url'] = info.url or ''
+        row['nfo_file'] = m.nfo_file or ''
+    else:
+        row['num'] = m.dvdid or m.cid or ''
+        row['data_src'] = m.data_src or ''
+    return row
 
 
 _SCORE_NUM = re.compile(r'^-?\d+(\.\d+)?$')
@@ -92,6 +114,12 @@ def sort_scrape_rows(
         return rows
     descending = order == ExcelSortOrder.desc
 
+    if sort_by == 'scrape_success':
+        # 升序：否（失敗）在前；降序：是（成功）在前
+        out = list(rows)
+        out.sort(key=lambda r: r.get('scrape_success') == '是', reverse=descending)
+        return out
+
     if sort_by == 'publish_date':
         dated = [r for r in rows if not _is_empty_date(str(r.get('publish_date', '')))]
         nodate = [r for r in rows if _is_empty_date(str(r.get('publish_date', '')))]
@@ -119,9 +147,9 @@ def sort_scrape_rows(
     return out
 
 
-def write_scrape_excel(movies: List[Movie]) -> str | None:
+def write_scrape_excel(records: List[ScrapeExcelRecord]) -> str | None:
     """
-    將成功刮削的影片列表寫入設定中的 xlsx 檔。
+    將本批次處理過的影片紀錄寫入設定中的 xlsx 檔（含刮削失敗列）。
 
     Returns:
         寫入的絕對路徑；未啟用或無資料時回傳 None。
@@ -129,8 +157,8 @@ def write_scrape_excel(movies: List[Movie]) -> str | None:
     cfg = Cfg().excel_report
     if not cfg.enabled:
         return None
-    if not movies:
-        logger.info('Excel 報表：無成功刮削的影片，略過寫入')
+    if not records:
+        logger.info('Excel 報表：無任何影片紀錄，略過寫入')
         return None
 
     try:
@@ -140,17 +168,7 @@ def write_scrape_excel(movies: List[Movie]) -> str | None:
         logger.error('Excel 報表需要 openpyxl，請執行 uv sync 安裝依賴: %s', e)
         return None
 
-    rows: List[Dict[str, Any]] = []
-    for m in movies:
-        try:
-            rows.append(movie_to_row(m))
-        except ValueError as e:
-            logger.warning('Excel 報表：略過異常項目 %s', e)
-
-    if not rows:
-        logger.info('Excel 報表：無可匯出列，略過寫入')
-        return None
-
+    rows = [record_to_row(r) for r in records]
     rows = sort_scrape_rows(rows, cfg.sort_by, cfg.sort_order)
 
     out_rel = cfg.output_path.strip() or 'JavSP_scrape_report.xlsx'
@@ -181,5 +199,7 @@ def write_scrape_excel(movies: List[Movie]) -> str | None:
         ws.column_dimensions[letter].width = min(48, max(10, len(_title) + 2))
 
     wb.save(out_abs)
-    logger.info('Excel 報表已寫入: %s（共 %s 列）', out_abs, len(rows))
+    ok = sum(1 for r in records if r.scrape_success)
+    fail = len(records) - ok
+    logger.info('Excel 報表已寫入: %s（共 %s 列，成功 %s、失敗 %s）', out_abs, len(rows), ok, fail)
     return out_abs

@@ -56,7 +56,7 @@ from javsp.web.exceptions import *
 from javsp.web.translate import translate_movie_info
 
 from javsp.config import Cfg, CrawlerID
-from javsp.excel_export import write_scrape_excel
+from javsp.excel_export import ScrapeExcelRecord, write_scrape_excel
 from javsp.prompt import prompt
 
 actressAliasMap = {}
@@ -220,6 +220,28 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         for k in planned_order
     ]
     return all_info, ordered_reports
+
+
+def format_crawl_failure_for_excel(reports: List[CrawlerAttemptReport]) -> str:
+    """彙整各站失敗說明，供 Excel「失敗原因」儲存格使用（過長則截斷）。"""
+    max_total = 500
+    max_each = 120
+    bad = [r for r in reports if not r.success]
+    if not bad:
+        return '未取得資料（無站點失敗細節）'
+    parts = []
+    for r in bad:
+        d = (r.detail or '').strip()
+        if len(d) > max_each:
+            d = d[: max_each - 3] + '...'
+        if d:
+            parts.append(f'{r.site}: {d}')
+        else:
+            parts.append(r.site)
+    out = '; '.join(parts)
+    if len(out) > max_total:
+        out = out[: max_total - 3] + '...'
+    return out
 
 
 def print_crawl_session_summary(
@@ -527,7 +549,7 @@ def process_poster(movie: Movie):
     fanart_cropped.save(movie.poster_file)
 
 def RunNormalMode(all_movies):
-    """普通整理模式"""
+    """普通整理模式；回傳每部片的 Excel 紀錄列表（含刮削失敗列）。"""
     def check_step(result, msg='步骤错误'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
         if result:
@@ -542,7 +564,7 @@ def RunNormalMode(all_movies):
     if Cfg().summarizer.extra_fanarts.enabled:
         total_step += 1
 
-    return_movies = []
+    export_records: List[ScrapeExcelRecord] = []
     crawl_session: List[Tuple[str, str, List[CrawlerAttemptReport]]] = []
     try:
         for movie in outer_bar:
@@ -560,6 +582,13 @@ def RunNormalMode(all_movies):
                 # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
                 if not all_info:
                     logger.error(msg.strip())
+                    export_records.append(
+                        ScrapeExcelRecord(
+                            movie,
+                            False,
+                            format_crawl_failure_for_excel(crawl_reports),
+                        )
+                    )
                     continue
                 inner_bar.update()
 
@@ -640,12 +669,12 @@ def RunNormalMode(all_movies):
 
                 if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                     time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
-                return_movies.append(movie)
+                export_records.append(ScrapeExcelRecord(movie, True, ''))
             finally:
                 inner_bar.close()
     finally:
         print_crawl_session_summary(crawl_session)
-    return return_movies
+    return export_records
 
 
 def download_cover(covers, fanart_path, big_covers=[]):
@@ -735,8 +764,8 @@ def entry():
     logger.info(f'扫描影片文件：共找到 {movie_count} 部影片')
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
-    processed = RunNormalMode(recognized + recognize_fail)
-    excel_path = write_scrape_excel(processed)
+    scrape_records = RunNormalMode(recognized + recognize_fail)
+    excel_path = write_scrape_excel(scrape_records)
     if excel_path:
         print()
         print('=' * 72)

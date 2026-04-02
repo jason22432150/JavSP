@@ -218,6 +218,8 @@ class ExcelSortOrder(str, Enum):
 
 
 ExcelReportSortBy: TypeAlias = Literal[
+    'scrape_success',
+    'fail_reason',
     'num',
     'publish_date',
     'score',
@@ -233,7 +235,7 @@ ExcelReportSortBy: TypeAlias = Literal[
 
 
 class ExcelReport(BaseConfig):
-    """刮削完成後匯出單一 xlsx 報表（每部成功整理的影片一列）。"""
+    """刮削完成後匯出單一 xlsx 報表（每部處理過的影片一列，含是否刮削成功）。"""
 
     enabled: bool = False
     # 相對於掃描根目錄（執行時 cwd）的路徑，或絕對路徑
