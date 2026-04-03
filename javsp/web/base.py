@@ -4,6 +4,7 @@ import sys
 import time
 import shutil
 import logging
+from urllib.parse import urlparse
 import requests
 import contextlib
 import cloudscraper
@@ -208,13 +209,26 @@ def is_connectable(url, timeout=3):
         return False
 
 
-def urlretrieve(url, filename=None, reporthook=None, headers=None):
+def urlretrieve(url, filename=None, reporthook=None, headers=None, cookies=None):
+    """使用 requests 實作 urlretrieve；失敗時拋出 HTTPError，避免將錯誤頁寫入圖片路徑。"""
+    # https://blog.csdn.net/qq_38282706/article/details/80253447
     if "arzon" in url:
         headers["Referer"] = "https://www.arzon.jp/"
-    """使用requests实现urlretrieve"""
-    # https://blog.csdn.net/qq_38282706/article/details/80253447
-    with contextlib.closing(requests.get(url, headers=headers,
-                                         proxies=read_proxy(), stream=True)) as r:
+    req_cookies = dict(cookies) if cookies else {}
+    # 與 prestige 爬蟲一致：靜態資源亦可能要求 R18 認證 Cookie
+    host = urlparse(url).hostname or ""
+    if host.endswith("prestige-av.com"):
+        req_cookies.setdefault("__age_auth__", "true")
+    with contextlib.closing(
+        requests.get(
+            url,
+            headers=headers,
+            cookies=req_cookies or None,
+            proxies=read_proxy(),
+            stream=True,
+        )
+    ) as r:
+        r.raise_for_status()
         header = r.headers
         with open(filename, 'wb+') as fp:
             bs = 1024

@@ -637,7 +637,6 @@ def RunNormalMode(all_movies):
                         os.makedirs(extrafanartdir, exist_ok=True)
                         for (id, pic_url) in enumerate(movie.info.preview_pics):
                             inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
-                                                                                                                                
                             fanart_destination = f"{extrafanartdir}/{id}.png"
                             try:
                                 info = download(pic_url, fanart_destination)
@@ -650,9 +649,17 @@ def RunNormalMode(all_movies):
                                     speed = (get_fmt_size(rate) + '/s') if rate is not None else 'N/A'
                                     logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
                                 else:
-                                    check_step(False, f"下载剧照{id}: {pic_url}失败")
-                            except:
-                                check_step(False, f"下载剧照{id}: {pic_url}失败")
+                                    logger.warning(f"剧照文件无效，已跳过: {id} {pic_url}")
+                                    if os.path.isfile(fanart_destination):
+                                        os.remove(fanart_destination)
+                            except Exception as e:
+                                # 單張失敗不中斷整批（例如 Prestige 地區限制 403、連線逾時）
+                                logger.warning(f"下载剧照失败，已跳过: {id} {pic_url}: {e}")
+                                if os.path.isfile(fanart_destination):
+                                    try:
+                                        os.remove(fanart_destination)
+                                    except OSError:
+                                        pass
                             time.sleep(scrape_interval)
                     check_step(True)
 
