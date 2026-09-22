@@ -11,8 +11,8 @@ scanner:
     - 'Carib(beancom)?'
     - '[^a-z\d](f?hd|lt)[^a-z\d]'
   # 整理哪個資料夾下的影片？（此項留空時將在執行時詢問）
-  # input_directory: null
-  input_directory: '\\192.168.50.200\raid\emby\restricted\FC2'
+  input_directory: null
+  # input_directory: '\\192.168.50.200\raid\emby\restricted\番號\新增資料夾'
   # 哪些副檔名的檔案應當視為影片？
   filename_extensions: [.3gp, .avi, .f4v, .flv, .iso, .m2ts, .m4v, .mkv, .mov, .mp4, .mpeg, .rm, .rmvb, .ts, .vob, .webm, .wmv, .strm, .mpg]
   # 掃描影片檔案時忽略指定的資料夾
