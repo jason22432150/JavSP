@@ -38,6 +38,17 @@ def prepare_files(files):
     return
 
 
+# 同時符合「忽略資料夾名稱」與「內含 .nfo」時，不得對 dirnames 重複 remove（曾導致 ValueError）
+@pytest.mark.parametrize(
+    'files',
+    [{'#不要掃描/dummy.nfo': 1, 'ABC-123.mp4': DEFAULT_SIZE}],
+)
+def test_scan_movies__ignored_dir_with_nfo_no_double_remove(prepare_files):
+    movies = scan_movies(tmp_folder)
+    assert len(movies) == 1
+    assert movies[0].dvdid == 'ABC-123'
+
+
 # 根文件夹下的单个影片文件
 @pytest.mark.parametrize('files', [('ABC-123.mp4',)])
 def test_single_movie(prepare_files):

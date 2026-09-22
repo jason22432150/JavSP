@@ -36,9 +36,14 @@ def scan_movies(root: str) -> List[Movie]:
         for name in dirnames.copy():
             if ignore_folder_name_pattern.match(name):
                 dirnames.remove(name)
-            # 移除有nfo的文件夹
-            if Cfg().scanner.skip_nfo_dir:
-                if any(file.lower().endswith(".nfo") for file in os.listdir(os.path.join(dirpath, name)) if isinstance(file, str)):
+            # 移除有 nfo 的資料夾（與上一段擇一；避免同一資料夾被 remove 兩次）
+            elif Cfg().scanner.skip_nfo_dir:
+                sub = os.path.join(dirpath, name)
+                if any(
+                    file.lower().endswith(".nfo")
+                    for file in os.listdir(sub)
+                    if isinstance(file, str)
+                ):
                     print(f"skip file {name}")
                     dirnames.remove(name)
 
