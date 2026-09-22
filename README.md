@@ -45,19 +45,59 @@
 
 ## 使用
 
-软件开箱即用。如果想让软件更符合你的使用需求，也许你需要更改配置文件:
+軟體開箱即用。也可從 [Releases](https://github.com/Yuukiy/JavSP/releases/latest) 下載已打包版本。若要更符合個人需求，請先調整設定檔：
 
-> 以任意文本编辑器打开 ```config.yml```，根据各个配置项的说明选择你需要的配置即可。
+> 以任意文本編輯器開啟 `config.yml`，依各設定項說明選擇你需要的配置即可。
 
-此外软件也支持从命令行指定运行参数（命令行参数的优先级高于配置文件）。运行 ```JavSP -h``` 查看支持的参数列表
+### 基本使用流程
 
-更详细的使用说明请前往 [JavSP Wiki](https://github.com/Yuukiy/JavSP/wiki) 查看
+1. **準備影片**  
+   檔名需能辨識番號（例如 `SSIS-001.mp4`）。軟體會掃描指定資料夾內的影片。
+
+2. **調整 `config.yml`（建議）**  
+   常見重點項目：
+   - `scanner.input_directory`：要整理的資料夾；留空則執行時詢問
+   - `network.proxy_server`：需要代理時再設定（例如 `http://127.0.0.1:1080`）
+   - `summarizer.move_files`：是否移動檔案（`true` 移到新資料夾）
+   - `summarizer.path.output_folder_pattern`：輸出路徑規則（預設類似 `#整理完成/[{num}] {title}`）
+
+3. **執行**
+
+```powershell
+# 開發環境（uv）
+uv run javsp
+
+# 或指定設定檔
+uv run javsp -c config.yml
+```
+
+已打包版本則直接執行 `JavSP`（或 `JavSP -c config.yml`）。
+
+4. **結果**  
+   會產生封面、劇照、NFO，並依命名規則整理檔案；若啟用 `excel_report`，還會輸出刮削紀錄 Excel（預設 `JavSP_scrape_report.xlsx`）。
+
+### 命令列參數
+
+- `-c` / `--config`：指定設定檔
+- 也可用環境變數（前綴 `JAVSP_`）或命令列覆寫設定（優先於 `config.yml`）
+- 執行 `javsp -h`（或 `JavSP -h`）可查看支援的參數列表
+
+### 常見注意事項
+
+| 項目 | 說明 |
+|------|------|
+| Python | 需 **3.10–3.12** |
+| 代理 | 站點連不上時，在 `network.proxy_server` 設定 |
+| 舊版 `config.ini` | 用 [`tools/config_migration.py`](./tools/config_migration.py) 遷移到 `config.yml` |
+| WebUI | **不提供**；本專案為 CLI 工具 |
+
+更詳細的使用說明請前往 [JavSP Wiki](https://github.com/Yuukiy/JavSP/wiki) 查看。
 
 如果使用的时候遇到问题也欢迎给我反馈😊
 
 ## 開發環境（uv + Python 3.10）
 
-以下以 Windows / PowerShell 為例（建議在專案根目錄執行）。
+以下以 Windows / PowerShell 為例（建議在專案根目錄執行）。完成後即可依上方「基本使用流程」執行 `uv run javsp`。
 
 ```powershell
 # 1) 安裝/確認 uv
