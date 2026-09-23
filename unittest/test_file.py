@@ -13,6 +13,27 @@ from javsp.file import scan_movies
 tmp_folder = 'TMP_' + ''.join(random.choices(string.ascii_uppercase, k=6))
 DEFAULT_SIZE = 512*2**20    # 512 MiB
 
+
+@pytest.fixture(autouse=True)
+def _scanner_minimum_size_232mib(monkeypatch):
+    """掃描測試假設「大廣告仍低於門檻」；與使用者 config.yml 解耦，固定 232MiB。
+
+    ConfZ/Pydantic 設定為 frozen，不可直接 setattr，改以 model_copy 後替換 file 模組內的 Cfg。
+    """
+    from javsp.config import Cfg
+    import javsp.file as file_mod
+
+    cfg = Cfg()
+    patched = cfg.model_copy(
+        update={
+            'scanner': cfg.scanner.model_copy(
+                update={'minimum_size': 232 * 1024 * 1024}
+            )
+        }
+    )
+    monkeypatch.setattr(file_mod, 'Cfg', lambda: patched)
+
+
 def touch_file_size(path: str, size_bytes: int):
     with open(path, 'wb') as f:
         f.seek(size_bytes - 1)

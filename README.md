@@ -99,6 +99,8 @@ uv run javsp -c config.yml
 
 以下以 Windows / PowerShell 為例（建議在專案根目錄執行）。完成後即可依上方「基本使用流程」執行 `uv run javsp`。
 
+**依賴以 `uv.lock` 為唯一 lockfile**（請勿再使用 `poetry.lock` 或 `pip install -r requirements.txt`）。
+
 ```powershell
 # 1) 安裝/確認 uv
 uv --version

@@ -1,12 +1,14 @@
 #
-# 注意：
-# 這個專案已改用 `uv` 透過 `pyproject.toml` + `uv.lock` 來管理依賴。
-# 若要建立/同步環境，請優先使用：
+# DEPRECATED — 請勿再以此檔安裝依賴。
+#
+# 本專案以 `uv` + `pyproject.toml` + `uv.lock` 為唯一依賴來源。
+# 請改用：
 #   uv python install 3.10
 #   uv python pin 3.10
 #   uv sync
 #
-# 此檔案保留是為了相容既有工具鏈；內容不保證與 `uv.lock` 完全一致。
+# 此檔僅為相容舊腳本而保留；內容可能過時，且不保證與 uv.lock 一致。
+#
 altgraph==0.17
 baidu-aip==2.2.18.0
 certifi==2024.7.4

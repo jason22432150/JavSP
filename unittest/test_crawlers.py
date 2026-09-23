@@ -1,6 +1,7 @@
 import os
 import sys
 import logging
+import pytest
 import requests
 from urllib.parse import urlsplit
 
@@ -15,21 +16,24 @@ from javsp.web.exceptions import CrawlerError, SiteBlocked
 
 logger = logging.getLogger(__name__)
 
+# GitHub Actions 出口 IP 常被 Cloudflare 擋；這些站失敗以 xfail 標示，勿 silent pass
+CF_GA_SITES = frozenset({'javdb', 'javlib', 'airav'})
+
 
 def test_crawler(crawler_params):
     """包装函数，便于通过参数判断测试用例生成，以及负责将参数解包后进行实际调用"""
     # crawler_params: ('ABC-123', 'javlib', 'path_to_local_json')
-    # TODO: 在Github actions环境中总是无法通过Cloudflare的检测，因此暂时忽略需要过验证站点的失败项
+    site, params = crawler_params[1], crawler_params[:2]
     try:
-        site, params = crawler_params[1], crawler_params[:2]
         compare(*crawler_params)
     except requests.exceptions.ReadTimeout:
         logger.warning(f"{site} 连接超时: {params}")
-    except Exception as e:
-        if os.getenv('GITHUB_ACTIONS') and (site in ['javdb', 'javlib', 'airav']):
-            logger.debug(f'检测到Github actions环境，已忽略测试失败项: {params}', exc_info=True)
-        else:
-            raise
+    except Exception:
+        if os.getenv('GITHUB_ACTIONS') and site in CF_GA_SITES:
+            pytest.xfail(
+                f'{site} 在 GitHub Actions 常被 Cloudflare 阻擋（非回歸）: {params}'
+            )
+        raise
 
 def compare(avid, scraper, file):
     """从本地的数据文件生成Movie实例，并与在线抓取到的数据进行比较"""
