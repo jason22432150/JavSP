@@ -42,7 +42,9 @@ body:
     id: log
     attributes:
       label: 日志
-      description: 请将软件所在目录下的日志文件`JavSP.log`上传到这里
+      description: |
+        请将启动目录下的日志文件 `JavSP.log` 上传到这里。
+        若没有该文件，请直接粘贴终端完整输出。
       placeholder: 激活此输入框后，你可以直接将文件拖动到此输入框或者点击下面的“Attach files by dragging & dropping, selecting or pasting them”上传文件
   - type: textarea
     id: screenshot

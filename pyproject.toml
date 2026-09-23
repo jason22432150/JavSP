@@ -45,7 +45,6 @@ dev = [
 
 [project.scripts]
 javsp = "javsp.__main__:entry"
-server = "javsp.server:entry"
 
 [tool.poetry-dynamic-versioning]
 enable = true
@@ -71,10 +70,10 @@ confz = "^2.0.1"
 pydantic-extra-types = "^2.9.0"
 pendulum = "^3.0.0"
 slimeface = {version = "^2024.9.27", markers = "platform_machine == 'x86_64' or platform_machine == 'AMD64'"}
+openpyxl = "^3.1.2"
 
 [tool.poetry.scripts]
 javsp = "javsp.__main__:entry"
-server = "javsp.server:entry"
 
 [[tool.poetry.source]]
 name = "mirrors"

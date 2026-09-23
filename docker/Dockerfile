@@ -1,26 +1,34 @@
-FROM python:3.12-slim AS builder
+# Multi-stage build with uv；最終映像不含 uv 本體。
+# 參見：https://github.com/astral-sh/uv-docker-example
+
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_DEV=1
 
 WORKDIR /app
 
-ENV PATH=/root/.local/bin:$PATH
-RUN pip install pipx && \
-    pipx ensurepath && \
-    pipx install poetry
-RUN apt update && apt install -y git
+# poetry-dynamic-versioning 需要 git 歷史以計算版本
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY . .
+COPY . /app
 
-RUN poetry self add poetry-dynamic-versioning && \
-    poetry config virtualenvs.in-project true && \
-    poetry install && \
-    rm -rf /app/.git
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked \
+    && rm -rf /app/.git
 
 
-FROM python:3.12-slim as runner
+FROM python:3.12-slim-bookworm AS runner
 
 WORKDIR /app
 
-COPY --from=builder /app/ /app/
+COPY --from=builder /app /app
 
-ENTRYPOINT ["/app/.venv/bin/javsp"]
-CMD ["-i", "/video"]
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1
+
+ENTRYPOINT ["javsp"]
+# ConfZ CLI 覆寫：scanner.input_directory（舊版 -i 已移除）
+CMD ["--oscanner.input_directory", "/video"]

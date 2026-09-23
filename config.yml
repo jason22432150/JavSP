@@ -39,6 +39,9 @@ network:
   retry: 3
   # https://en.wikipedia.org/wiki/ISO_8601#Durations
   timeout: PT10S
+  # javbus 可選 Cookie JSON（瀏覽器匯出的 list 或 name→value dict）；缺檔時以空 Cookie 繼續
+  # javbus_cookie_path: cookies/javbus_cookie.json
+  javbus_cookie_path: null
 
 ################################
 crawler:

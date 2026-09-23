@@ -6,10 +6,10 @@ name: "Unit Test: basic functions"
 on:
   push:
     branches:
-    - master
+    - main
   pull_request:
     branches:
-    - master
+    - main
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -27,31 +27,40 @@ jobs:
       with:
         submodules: 'true'
 
-    - name: Install poetry
-      run: pipx install poetry
-
-    - name: Setup Python 3.10
-      uses: actions/setup-python@v5
+    - name: Install uv
+      uses: astral-sh/setup-uv@v6
       with:
+        enable-cache: true
         python-version: '3.10'
-        cache: 'poetry'
-    - name: Setup dynamic versioning
-      run: poetry self add poetry-dynamic-versioning
+
     - name: Install dependencies
-      run: |
-        poetry install
+      run: uv sync --frozen --extra dev
+
     - name: Test avid.py
-      run: |
-        poetry run pytest unittest/test_avid.py
+      run: uv run --frozen pytest unittest/test_avid.py
+
     - name: Test file.py
-      run: |
-        poetry run pytest unittest/test_file.py
+      run: uv run --frozen pytest unittest/test_file.py
+
     - name: Test func.py
-      run: |
-        poetry run pytest unittest/test_func.py
+      run: uv run --frozen pytest unittest/test_func.py
+
+    - name: Test lib.py
+      run: uv run --frozen pytest unittest/test_lib.py
+
+    - name: Test cookies.py
+      run: uv run --frozen pytest unittest/test_cookies.py
+
+    - name: Test excel_export.py
+      run: uv run --frozen pytest unittest/test_excel_export.py
+
+    - name: Test datatype rename duplicate
+      run: uv run --frozen pytest unittest/test_datatype_rename_duplicate.py
+
     - name: Upload log as artifact
       uses: actions/upload-artifact@v4
       if: ${{ always() }}
       with:
         name: JavSP-basic-funcs-${{ matrix.os }}.log
-        path: javspn/JavSP.log
+        path: JavSP.log
+        if-no-files-found: ignore

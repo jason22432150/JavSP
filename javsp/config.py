@@ -44,6 +44,8 @@ class Network(BaseConfig):
     retry: NonNegativeInt = 3
     timeout: Duration
     proxy_free: Dict[CrawlerID, Url]
+    # javbus 可選 Cookie JSON 路徑（相對 cwd 或絕對路徑）；缺檔時以空 Cookie 繼續
+    javbus_cookie_path: Path | None = None
 
 class CrawlerSelect(BaseConfig):
     def items(self) -> List[tuple[str, list[CrawlerID]]]:

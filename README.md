@@ -114,6 +114,17 @@ uv sync
 uv run javsp -h
 ```
 
+## Docker
+
+映像以 `uv` 建置；輸入目錄透過 ConfZ CLI 覆寫（不再支援舊參數 `-i`）：
+
+```bash
+docker run --rm -v /path/to/videos:/video ghcr.io/Yuukiy/javsp:latest
+# 等同：javsp --oscanner.input_directory /video
+```
+
+自訂設定可掛載 `config.yml`，或以環境變數（前綴 `JAVSP_`）覆寫。
+
 ## 问题反馈
 
 如果使用中遇到了 Bug，请[前往 Issue 区反馈](https://github.com/Yuukiy/JavSP/issues)（提问前请先搜索是否已有类似问题）

@@ -6,10 +6,10 @@ name: "Unit Test: web-based functions"
 on:
   push:
     branches:
-    - master
+    - main
   pull_request:
     branches:
-    - master
+    - main
   schedule:
   # Web crawlers might be outdated because of website updating, so run periodically to follow the changes
   - cron: '9 9 * * 3,6,0'
@@ -29,34 +29,33 @@ jobs:
       with:
         submodules: 'true'
 
-    - name: Install poetry
-      run: pipx install poetry
-
-    - name: Setup Python 3.10
-      uses: actions/setup-python@v5
+    - name: Install uv
+      uses: astral-sh/setup-uv@v6
       with:
+        enable-cache: true
         python-version: '3.10'
-        cache: 'poetry'
-    - name: Setup dynamic versioning
-      run: poetry self add poetry-dynamic-versioning
+
     - name: Install dependencies
-      run: |
-        poetry install
+      run: uv sync --frozen --extra dev
+
     - name: Switch code page
       run: |
         chcp 65001
+
     - name: Public IP
       id: ip
       uses: haythem/public-ip@v1.3
+
     - name: Test proxyfree.py
-      run: |
-        poetry run pytest unittest/test_proxyfree.py
+      run: uv run --frozen pytest unittest/test_proxyfree.py
+
     - name: Test web crawlers
-      run: |
-        poetry run pytest unittest/test_crawlers.py
+      run: uv run --frozen pytest unittest/test_crawlers.py
+
     - name: Upload log as artifact
       uses: actions/upload-artifact@v4
       if: ${{ always() }}
       with:
         name: JavSP-web-funcs.log
-        path: javspn/JavSP.log
+        path: JavSP.log
+        if-no-files-found: ignore

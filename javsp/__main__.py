@@ -36,6 +36,37 @@ for handler in root_logger.handlers:
 logger = logging.getLogger('main')
 
 
+def setup_file_logging(log_name: str = 'JavSP.log') -> str:
+    """將 root logger 的檔案輸出寫入 JavSP.log（執行時 cwd 的絕對路徑）。
+
+    須在 ``os.chdir`` 到掃描目錄之前呼叫，使日誌落在啟動目錄（與 Issue 模板約定一致）。
+    回傳寫入的絕對路徑。
+    """
+    log_path = os.path.abspath(log_name)
+    root = logging.getLogger()
+    # 避免重複加入相同路徑的 FileHandler（例如測試重複呼叫）
+    for h in root.handlers:
+        if isinstance(h, logging.FileHandler):
+            try:
+                if os.path.abspath(getattr(h, 'baseFilename', '')) == log_path:
+                    return log_path
+            except OSError:
+                pass
+
+    if not root.handlers:
+        logging.basicConfig(level=logging.INFO)
+
+    file_handler = logging.FileHandler(log_path, encoding='utf-8')
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(
+        logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+    )
+    root.addHandler(file_handler)
+    if root.level > logging.DEBUG or root.level == logging.NOTSET:
+        root.setLevel(logging.DEBUG)
+    return log_path
+
+
 @dataclass
 class CrawlerAttemptReport:
     """單一抓取器（站點模組）的嘗試結果，供終端摘要顯示。"""
@@ -745,6 +776,9 @@ def entry():
         print(e.errors())
         exit(1)
 
+    # 在 chdir 到掃描目錄前建立日誌檔，落在啟動時的 cwd
+    log_path = setup_file_logging()
+
     global actressAliasMap
     if Cfg().crawler.normalize_actress_name:
         actressAliasFilePath = resource_path("data/actress_alias.json")
@@ -756,6 +790,7 @@ def entry():
     # 检查更新
     version_info = 'JavSP ' + getattr(sys, 'javsp_version', '未知版本/从代码运行')
     logger.debug(version_info.center(60, '='))
+    logger.debug('日誌檔案: %s', log_path)
     check_update(Cfg().other.check_update, Cfg().other.auto_update)
     root = get_scan_dir(Cfg().scanner.input_directory)
     error_exit(root, '未选择要扫描的文件夹')

@@ -6,20 +6,24 @@ from javsp.web.base import *
 from javsp.web.exceptions import *
 from javsp.func import *
 from javsp.config import Cfg, CrawlerID
+from javsp.cookies import DEFAULT_JAVBUS_COOKIE_PATH, load_cookies_json
 from javsp.datatype import MovieInfo, GenreMap
-from tools.load_cookies_json import load_cookies_json
 
 
 logger = logging.getLogger(__name__)
 genre_map = GenreMap('data/genre_javbus.csv')
 permanent_url = 'https://www.javbus.com'
-# 若需登入或帶入瀏覽器通過驗證後的 Cookie，在此填入 {名稱: 值}（與 prestige 模組用法相同）。
-# requests 會把這些 Cookie 一併送到 base_url 對應的網域。
-javbus_cookies = load_cookies_json('cookies/javbus_cookie.json')
 if Cfg().network.proxy_server is not None:
     base_url = permanent_url
 else:
     base_url = str(Cfg().network.proxy_free[CrawlerID.javbus])
+
+
+def _javbus_cookies() -> dict:
+    """延遲載入 javbus Cookie；缺檔時回傳空 dict，不阻斷啟動。"""
+    configured = Cfg().network.javbus_cookie_path
+    path = configured if configured is not None else DEFAULT_JAVBUS_COOKIE_PATH
+    return load_cookies_json(path)
 
 
 def parse_data(movie: MovieInfo):
@@ -28,7 +32,7 @@ def parse_data(movie: MovieInfo):
         movie (MovieInfo): 要解析的影片信息，解析后的信息直接更新到此变量内
     """
     url = f'{base_url}/{movie.dvdid}'
-    resp = request_get(url, cookies=javbus_cookies, delay_raise=True)
+    resp = request_get(url, cookies=_javbus_cookies(), delay_raise=True)
     # 疑似JavBus检测到类似爬虫的行为时会要求登录，不过发现目前不需要登录也可以从重定向前的网页中提取信息
     if resp.history and resp.history[0].status_code == 302:
         html = resp2html(resp.history[0])
