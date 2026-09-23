@@ -87,6 +87,7 @@ from javsp.web.exceptions import *
 from javsp.web.translate import translate_movie_info
 
 from javsp.config import Cfg, CrawlerID
+from javsp.chromedriver_manager import ensure_chromedriver
 from javsp.excel_export import ScrapeExcelRecord, write_scrape_excel
 from javsp.prompt import prompt
 
@@ -791,6 +792,8 @@ def entry():
     version_info = 'JavSP ' + getattr(sys, 'javsp_version', '未知版本/从代码运行')
     logger.debug(version_info.center(60, '='))
     logger.debug('日誌檔案: %s', log_path)
+    # Windows：檢查 ./chromedriver/chromedriver-win64，空或非最新則自動下載
+    ensure_chromedriver()
     check_update(Cfg().other.check_update, Cfg().other.auto_update)
     root = get_scan_dir(Cfg().scanner.input_directory)
     error_exit(root, '未选择要扫描的文件夹')

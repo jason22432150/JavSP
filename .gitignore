@@ -137,3 +137,8 @@ ver_hook.py
 
 # cookies
 cookies/
+
+# ChromeDriver（啟動時自動下載）
+chromedriver/
+
+.env
