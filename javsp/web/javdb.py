@@ -182,9 +182,13 @@ def parse_data(movie: MovieInfo):
         movie.uncensored = {'uncensored': True, 'tags':False}.get(subsite)
     # JavDB目前同时提供男女优信息，根据用来标识性别的符号筛选出女优
     actors_tag = info.xpath("//strong[text()='演員:']/../span")[0]
-    all_actors = actors_tag.xpath("a/text()")
-    genders = actors_tag.xpath("strong/text()")
-    actress = [i for i in all_actors if genders[all_actors.index(i)] == '♀']
+    # 部分演員沒有性別標記，不能假設 <a> 與 <strong> 數量一致，需逐一檢查緊鄰的標記；
+    # 無標記者無法判定性別，保守地視為女優以免遺漏
+    actress = []
+    for actor_tag in actors_tag.xpath("a"):
+        gender = actor_tag.xpath("following-sibling::*[1][self::strong]/text()")
+        if not gender or gender[0].strip() == '♀':
+            actress.append(actor_tag.text)
     magnet = container.xpath("//div[@class='magnet-name column is-four-fifths']/a/@href")
 
     movie.dvdid = dvdid
