@@ -37,6 +37,9 @@ for handler in root_logger.handlers:
 
 logger = logging.getLogger('main')
 
+# selenium 的 DEBUG log 會原文印出 send_keys 內容（含帳號密碼），不可隨 root 一起降到 DEBUG
+NOISY_THIRD_PARTY_LOGGERS = ('selenium', 'urllib3')
+
 
 def setup_file_logging(log_name: str = 'JavSP.log') -> str:
     """將 root logger 的檔案輸出寫入 JavSP.log（執行時 cwd 的絕對路徑）。
@@ -66,6 +69,8 @@ def setup_file_logging(log_name: str = 'JavSP.log') -> str:
     root.addHandler(file_handler)
     if root.level > logging.DEBUG or root.level == logging.NOTSET:
         root.setLevel(logging.DEBUG)
+    for name in NOISY_THIRD_PARTY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
     return log_path
 
 
