@@ -8,8 +8,10 @@ from dataclasses import dataclass
 from PIL import Image
 from pydantic import ValidationError
 from pydantic_extra_types.pendulum_dt import Duration
+import socket
 import requests
 import threading
+from urllib3.exceptions import NameResolutionError
 from typing import Dict, List, Tuple
 
 sys.stdout.reconfigure(encoding='utf-8')
@@ -600,6 +602,7 @@ def RunNormalMode(all_movies):
     crawl_session: List[Tuple[str, str, List[CrawlerAttemptReport]]] = []
     try:
         for movie in outer_bar:
+            inner_bar = None
             try:
                 # 初始化本次循环要整理影片任务
                 filenames = [os.path.split(i)[1] for i in movie.files]
@@ -709,11 +712,33 @@ def RunNormalMode(all_movies):
                 if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                     time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
                 export_records.append(ScrapeExcelRecord(movie, True, ''))
+            except Exception as e:
+                # 單片任一步驟失敗（如封面下載失敗）時記錄並略過，避免中斷整批
+                reason = str(e).strip() or type(e).__name__
+                logger.error(f'整理失败，已跳过: {reason}')
+                logger.debug(reason, exc_info=True)
+                export_records.append(ScrapeExcelRecord(movie, False, reason))
             finally:
-                inner_bar.close()
+                if inner_bar is not None:
+                    inner_bar.close()
     finally:
         print_crawl_session_summary(crawl_session)
     return export_records
+
+
+def _is_name_resolution_error(exc: BaseException) -> bool:
+    """判斷例外鏈中是否含 DNS 解析失敗；此類錯誤重試不會成功。"""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, (NameResolutionError, socket.gaierror)):
+            return True
+        reason = getattr(exc, 'reason', None)
+        if isinstance(reason, BaseException) and _is_name_resolution_error(reason):
+            return True
+        args_exc = next((a for a in getattr(exc, 'args', ()) if isinstance(a, BaseException)), None)
+        exc = exc.__cause__ or exc.__context__ or args_exc
+    return False
 
 
 def download_cover(covers, fanart_path, big_covers=[]):
@@ -735,6 +760,10 @@ def download_cover(covers, fanart_path, big_covers=[]):
             except requests.exceptions.HTTPError:
                 # HTTPError通常说明猜测的高清封面地址实际不可用，因此不再重试
                 break
+            except Exception as e:
+                logger.debug(e, exc_info=True)
+                if _is_name_resolution_error(e):
+                    break
     # 如果没有高清封面或高清封面下载失败
     for url in covers:
         pic_path = get_pic_path(fanart_path, url)
@@ -749,6 +778,9 @@ def download_cover(covers, fanart_path, big_covers=[]):
                     break
             except Exception as e:
                 logger.debug(e, exc_info=True)
+                if _is_name_resolution_error(e):
+                    logger.warning(f"封面网域无法解析，改试其他地址: '{url}'")
+                    break
     logger.error(f"下载封面图片失败")
     logger.debug('big_covers:'+str(big_covers) + ', covers'+str(covers))
     return None
