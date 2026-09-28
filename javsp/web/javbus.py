@@ -18,12 +18,26 @@ if Cfg().network.proxy_server is not None:
 else:
     base_url = str(Cfg().network.proxy_free[CrawlerID.javbus])
 
+_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0 Safari/537.36"
+    ),
+    "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8,ja;q=0.7",
+}
+# `existmag=all` lifts the censored/uncensored age gate so info blocks render fully.
+_COOKIES = {"existmag": "all", "age": "verified"}
+
 
 def _javbus_cookies() -> dict:
-    """延遲載入 javbus Cookie；缺檔時回傳空 dict，不阻斷啟動。"""
+    """延遲載入 javbus Cookie；缺檔時僅使用預設 Cookie，不阻斷啟動。
+
+    使用者 Cookie 檔的同名欄位會覆寫 `_COOKIES` 預設值。
+    """
     configured = Cfg().network.javbus_cookie_path
     path = configured if configured is not None else DEFAULT_JAVBUS_COOKIE_PATH
-    return load_cookies_json(path)
+    return {**_COOKIES, **load_cookies_json(path)}
 
 
 def parse_data(movie: MovieInfo):
@@ -32,7 +46,7 @@ def parse_data(movie: MovieInfo):
         movie (MovieInfo): 要解析的影片信息，解析后的信息直接更新到此变量内
     """
     url = f'{base_url}/{movie.dvdid}'
-    resp = request_get(url, cookies=_javbus_cookies(), delay_raise=True)
+    resp = request_get(url, cookies=_javbus_cookies(), delay_raise=True, extra_headers=_HEADERS)
     # 疑似JavBus检测到类似爬虫的行为时会要求登录，不过发现目前不需要登录也可以从重定向前的网页中提取信息
     if resp.history and resp.history[0].status_code == 302:
         html = resp2html(resp.history[0])

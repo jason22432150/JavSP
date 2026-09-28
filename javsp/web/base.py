@@ -115,12 +115,16 @@ class DownloadProgressBar(tqdm):
         self.update(b * bsize - self.n)
 
 
-def request_get(url, cookies={}, timeout=None, delay_raise=False):
-    """获取指定url的原始请求"""
+def request_get(url, cookies={}, timeout=None, delay_raise=False, extra_headers=None):
+    """获取指定url的原始请求
+
+    Args:
+        extra_headers (dict, optional): 覆寫/追加至模組預設 headers 的欄位（不會修改全域 headers）
+    """
     if timeout is None:
         timeout = Cfg().network.timeout.seconds
-    
-    r = requests.get(url, headers=headers, proxies=read_proxy(), cookies=cookies, timeout=timeout)
+    req_headers = {**headers, **extra_headers} if extra_headers else headers
+    r = requests.get(url, headers=req_headers, proxies=read_proxy(), cookies=cookies, timeout=timeout)
     if not delay_raise:
         if r.status_code == 403 and b'>Just a moment...<' in r.content:
             raise SiteBlocked(f"403 Forbidden: 无法通过CloudFlare检测: {url}")
