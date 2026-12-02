@@ -69,3 +69,42 @@ def test_session_summary_includes_status(capsys):
     ])
     output = capsys.readouterr().out
     assert all(value in output for value in ('TEST-001', 'source_a', 'source_b', 'offline'))
+
+
+def test_relative_scan_directory_resolves_before_chdir(tmp_path, monkeypatch):
+    from pathlib import Path
+    from javsp.scan_paths import get_scan_dir
+
+    (tmp_path / 'incoming').mkdir()
+    monkeypatch.chdir(tmp_path)
+    root = get_scan_dir(Path('incoming'))
+    monkeypatch.chdir(root)
+    assert root == str(tmp_path / 'incoming')
+    assert Path(root).is_dir()
+
+
+def test_invalid_scan_paths_are_rejected(tmp_path):
+    from javsp.scan_paths import get_scan_dir
+
+    file = tmp_path / 'not-directory'
+    file.write_bytes(b'file')
+    assert get_scan_dir(file) is None
+    assert get_scan_dir(tmp_path / 'missing') is None
+
+
+def test_cancelled_folder_picker(tmp_path):
+    from javsp.scan_paths import get_scan_dir
+
+    with patch('javsp.scan_paths.platform.system', return_value='Windows'):
+        with patch('javsp.scan_paths.select_folder', return_value=None):
+            assert get_scan_dir(None) is None
+
+
+def test_prompted_path_is_validated(tmp_path):
+    from javsp.scan_paths import get_scan_dir
+
+    with patch('javsp.scan_paths.platform.system', return_value='Linux'):
+        with patch('javsp.prompt.prompt', return_value=str(tmp_path)):
+            assert get_scan_dir(None) == str(tmp_path.resolve())
+        with patch('javsp.prompt.prompt', return_value=str(tmp_path / 'missing')):
+            assert get_scan_dir(None) is None

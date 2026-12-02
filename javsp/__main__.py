@@ -32,6 +32,7 @@ from javsp.lib import resource_path
 from javsp.nfo import write_nfo
 from javsp.file import *
 from javsp.func import *
+from javsp.scan_paths import get_scan_dir
 from javsp.image import *
 from javsp.datatype import Movie, MovieInfo
 from javsp.web.base import download

@@ -44,6 +44,12 @@ jobs:
       - name: Install locked dependencies
         run: uv sync --frozen --extra dev
 
+      - name: Smoke test CLI import
+        run: uv run --frozen python -c "import javsp.__main__"
+
+      - name: Smoke test CLI help
+        run: uv run --frozen python -m javsp --help
+
       - name: Run offline tests
         run: >-
           uv run --frozen python -m pytest
