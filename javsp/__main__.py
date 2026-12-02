@@ -4,7 +4,6 @@ import sys
 import json
 import time
 import logging
-from dataclasses import dataclass
 from PIL import Image
 from pydantic import ValidationError
 from pydantic_extra_types.pendulum_dt import Duration
@@ -14,73 +13,19 @@ import threading
 from urllib3.exceptions import NameResolutionError
 from typing import Dict, List, Tuple
 
-sys.stdout.reconfigure(encoding='utf-8')
-
 import colorama
 import pretty_errors
 from colorama import Fore, Style
 from tqdm import tqdm
 
-
-pretty_errors.configure(display_link=True)
-
-
-from javsp.print import TqdmOut
 from javsp.cropper import Cropper, get_cropper
-
-
-# 将StreamHandler的stream修改为TqdmOut，以与Tqdm协同工作
-root_logger = logging.getLogger()
-for handler in root_logger.handlers:
-    if type(handler) == logging.StreamHandler:
-        handler.stream = TqdmOut
 
 logger = logging.getLogger('main')
 
-# selenium 的 DEBUG log 會原文印出 send_keys 內容（含帳號密碼），不可隨 root 一起降到 DEBUG
-NOISY_THIRD_PARTY_LOGGERS = ('selenium', 'urllib3')
-
-
-def setup_file_logging(log_name: str = 'JavSP.log') -> str:
-    """將 root logger 的檔案輸出寫入 JavSP.log（執行時 cwd 的絕對路徑）。
-
-    須在 ``os.chdir`` 到掃描目錄之前呼叫，使日誌落在啟動目錄（與 Issue 模板約定一致）。
-    回傳寫入的絕對路徑。
-    """
-    log_path = os.path.abspath(log_name)
-    root = logging.getLogger()
-    # 避免重複加入相同路徑的 FileHandler（例如測試重複呼叫）
-    for h in root.handlers:
-        if isinstance(h, logging.FileHandler):
-            try:
-                if os.path.abspath(getattr(h, 'baseFilename', '')) == log_path:
-                    return log_path
-            except OSError:
-                pass
-
-    if not root.handlers:
-        logging.basicConfig(level=logging.INFO)
-
-    file_handler = logging.FileHandler(log_path, encoding='utf-8')
-    file_handler.setLevel(logging.DEBUG)
-    file_handler.setFormatter(
-        logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
-    )
-    root.addHandler(file_handler)
-    if root.level > logging.DEBUG or root.level == logging.NOTSET:
-        root.setLevel(logging.DEBUG)
-    for name in NOISY_THIRD_PARTY_LOGGERS:
-        logging.getLogger(name).setLevel(logging.WARNING)
-    return log_path
-
-
-@dataclass
-class CrawlerAttemptReport:
-    """單一抓取器（站點模組）的嘗試結果，供終端摘要顯示。"""
-
-    site: str
-    success: bool
-    detail: str = ''
+from javsp.logging_setup import setup_file_logging
+from javsp.reporting import (
+    CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
+)
 
 
 from javsp.lib import resource_path
@@ -259,62 +204,6 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         for k in planned_order
     ]
     return all_info, ordered_reports
-
-
-def format_crawl_failure_for_excel(reports: List[CrawlerAttemptReport]) -> str:
-    """彙整各站失敗說明，供 Excel「失敗原因」儲存格使用（過長則截斷）。"""
-    max_total = 500
-    max_each = 120
-    bad = [r for r in reports if not r.success]
-    if not bad:
-        return '未取得資料（無站點失敗細節）'
-    parts = []
-    for r in bad:
-        d = (r.detail or '').strip()
-        if len(d) > max_each:
-            d = d[: max_each - 3] + '...'
-        if d:
-            parts.append(f'{r.site}: {d}')
-        else:
-            parts.append(r.site)
-    out = '; '.join(parts)
-    if len(out) > max_total:
-        out = out[: max_total - 3] + '...'
-    return out
-
-
-def print_crawl_session_summary(
-    session: List[Tuple[str, str, List[CrawlerAttemptReport]]],
-) -> None:
-    """於程式結束整理流程時，在終端印出每部片、各抓取模組的成功／失敗摘要。"""
-    if not session:
-        return
-    sep = '=' * 72
-    print()
-    print(sep)
-    print('抓取結果摘要（各站並發；模組名對應 config 中 crawler.selection）')
-    print(sep)
-    for dvd_label, data_src, reports in session:
-        print(f'\n• 番號 / 識別: {dvd_label}    （data_src={data_src}）')
-        ok_sites = [r for r in reports if r.success]
-        bad_sites = [r for r in reports if not r.success]
-        if ok_sites:
-            print('  【成功】有抓到資料：')
-            for r in ok_sites:
-                if r.detail:
-                    disp = r.detail if len(r.detail) <= 100 else r.detail[:97] + '...'
-                    print(f'    {Fore.GREEN}- {r.site}:{Style.RESET_ALL} {disp}')
-                else:
-                    print(f'    {Fore.GREEN}- {r.site}{Style.RESET_ALL}')
-        if bad_sites:
-            print('  【失敗】：')
-            for r in bad_sites:
-                print(f'    {Fore.RED}- {r.site}:{Style.RESET_ALL} {r.detail}')
-        if not ok_sites and not bad_sites:
-            print('  （無抓取站紀錄）')
-    print()
-    print(sep)
-    print()
 
 
 def info_summary(movie: Movie, all_info: Dict[str, MovieInfo]):
@@ -808,6 +697,13 @@ def error_exit(success, err_info):
 
 
 def entry():
+    # Console changes belong to CLI execution, not module import.
+    reconfigure = getattr(sys.stdout, 'reconfigure', None)
+    if callable(reconfigure):
+        reconfigure(encoding='utf-8')
+    pretty_errors.configure(display_link=True)
+    from javsp.print import TqdmOut
+
     try:
         Cfg()
     except ValidationError as e:
@@ -816,6 +712,9 @@ def entry():
 
     # 在 chdir 到掃描目錄前建立日誌檔，落在啟動時的 cwd
     log_path = setup_file_logging()
+    for handler in logging.getLogger().handlers:
+        if type(handler) == logging.StreamHandler:
+            handler.stream = TqdmOut
 
     global actressAliasMap
     if Cfg().crawler.normalize_actress_name:
