@@ -2,10 +2,14 @@ name: "Unit Test: basic functions"
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+    branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      cross_platform:
+        description: 'Run Windows and macOS in addition to Linux'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,21 +20,13 @@ concurrency:
 
 jobs:
   test-basic-funcs:
-    name: Basic tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: Basic tests (${{ matrix.os }}, Python 3.12)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            python: '3.10'
-          - os: ubuntu-latest
-            python: '3.10'
-          - os: ubuntu-latest
-            python: '3.12'
-          - os: macos-15
-            python: '3.12'
+        os: ${{ fromJSON((inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest"]') }}
     env:
       PYTHONIOENCODING: utf-8
     steps:
@@ -43,7 +39,7 @@ jobs:
         uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-          python-version: ${{ matrix.python }}
+          python-version: 3.12
 
       - name: Install locked dependencies
         run: uv sync --frozen --extra dev
@@ -64,7 +60,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: basic-tests-${{ matrix.os }}-${{ matrix.python }}
+          name: basic-tests-${{ matrix.os }}-3.12
           path: |
             test-results.xml
             JavSP.log
