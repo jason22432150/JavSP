@@ -61,6 +61,7 @@ jobs:
           unittest/test_excel_export.py
           unittest/test_datatype_rename_duplicate.py
           unittest/test_cli_support.py
+          unittest/test_naming.py
           --junitxml=test-results.xml
 
       - name: Upload test reports
