@@ -1,66 +1,72 @@
-# This workflow will install Python dependencies, run tests and lint with a single version of Python
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-python-with-github-actions
-
 name: "Unit Test: basic functions"
 
 on:
   push:
-    branches:
-    - main
+    branches: [main]
   pull_request:
-    branches:
-    - main
-  # Allows you to run this workflow manually from the Actions tab
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basic-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-basic-funcs:
-
-    name: Test basic funcs on ${{ matrix.os }}
+    name: Basic tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest]
-
+        include:
+          - os: windows-latest
+            python: '3.10'
+          - os: ubuntu-latest
+            python: '3.10'
+          - os: ubuntu-latest
+            python: '3.12'
+          - os: macos-15
+            python: '3.12'
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
-    - uses: actions/checkout@v4
-      with:
-        submodules: 'true'
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-    - name: Install uv
-      uses: astral-sh/setup-uv@v6
-      with:
-        enable-cache: true
-        python-version: '3.10'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python }}
 
-    - name: Install dependencies
-      run: uv sync --frozen --extra dev
+      - name: Install locked dependencies
+        run: uv sync --frozen --extra dev
 
-    - name: Test avid.py
-      run: uv run --frozen pytest unittest/test_avid.py
+      - name: Run offline tests
+        run: >-
+          uv run --frozen python -m pytest
+          unittest/test_avid.py
+          unittest/test_file.py
+          unittest/test_func.py
+          unittest/test_lib.py
+          unittest/test_cookies.py
+          unittest/test_excel_export.py
+          unittest/test_datatype_rename_duplicate.py
+          --junitxml=test-results.xml
 
-    - name: Test file.py
-      run: uv run --frozen pytest unittest/test_file.py
-
-    - name: Test func.py
-      run: uv run --frozen pytest unittest/test_func.py
-
-    - name: Test lib.py
-      run: uv run --frozen pytest unittest/test_lib.py
-
-    - name: Test cookies.py
-      run: uv run --frozen pytest unittest/test_cookies.py
-
-    - name: Test excel_export.py
-      run: uv run --frozen pytest unittest/test_excel_export.py
-
-    - name: Test datatype rename duplicate
-      run: uv run --frozen pytest unittest/test_datatype_rename_duplicate.py
-
-    - name: Upload log as artifact
-      uses: actions/upload-artifact@v4
-      if: ${{ always() }}
-      with:
-        name: JavSP-basic-funcs-${{ matrix.os }}.log
-        path: JavSP.log
-        if-no-files-found: ignore
+      - name: Upload test reports
+        uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: basic-tests-${{ matrix.os }}-${{ matrix.python }}
+          path: |
+            test-results.xml
+            JavSP.log
+          if-no-files-found: ignore
+          retention-days: 7
