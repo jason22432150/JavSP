@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import tempfile
+from datetime import date
 from dataclasses import dataclass
 from typing import Any, Dict, List
 
@@ -89,19 +91,21 @@ def record_to_row(rec: ScrapeExcelRecord) -> Dict[str, Any]:
 _SCORE_NUM = re.compile(r'^-?\d+(\.\d+)?$')
 
 
-def _parse_score(raw: str) -> float:
+def _parse_score(raw: str) -> float | None:
     s = str(raw).strip().replace(',', '.')
-    if not s or s == '0':
-        return float('-inf')
-    if _SCORE_NUM.match(s):
-        return float(s)
-    return float('-inf')
+    if not _SCORE_NUM.fullmatch(s):
+        return None
+    score = float(s)
+    return score if 0 < score <= 10 else None
 
 
 def _is_empty_date(val: str) -> bool:
     """無發行日或佔位日期視為空，排序時固定置於最後。"""
-    v = (val or '').strip()
-    return not v or v == '0000-00-00'
+    try:
+        date.fromisoformat(str(val or '').strip())
+        return False
+    except ValueError:
+        return True
 
 
 def sort_scrape_rows(
@@ -130,13 +134,13 @@ def sort_scrape_rows(
         scored = []
         nosc = []
         for r in rows:
-            v = r.get('score', '')
-            if v is None or str(v).strip() == '':
+            score = _parse_score(str(r.get('score', '')))
+            if score is None:
                 nosc.append(r)
             else:
-                scored.append(r)
-        scored.sort(key=lambda r: _parse_score(str(r.get('score', ''))), reverse=descending)
-        return scored + nosc
+                scored.append((score, r))
+        scored.sort(key=lambda pair: pair[0], reverse=descending)
+        return [r for _, r in scored] + nosc
 
     def str_key(r: Dict[str, Any]) -> str:
         v = r.get(sort_by, '')
@@ -179,14 +183,22 @@ def write_scrape_excel(records: List[ScrapeExcelRecord]) -> str | None:
 
     wb = Workbook()
     ws = wb.active
-    ws.title = cfg.sheet_name[:31] if cfg.sheet_name else 'Sheet'
+    ws.title = re.sub(r'[\\/*?:\[\]\\\\]', '_', cfg.sheet_name or 'Sheet')[:31] or 'Sheet'
 
     headers = [c[1] for c in _EXCEL_COLUMNS]
     ws.append(headers)
 
     keys = [c[0] for c in _EXCEL_COLUMNS]
-    for r in rows:
-        ws.append([r.get(k, '') for k in keys])
+    for row_idx, r in enumerate(rows, start=2):
+        for col_idx, k in enumerate(keys, start=1):
+            value = r.get(k, '')
+            if isinstance(value, str):
+                # Strip characters prohibited by the XLSX XML format.
+                value = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', value)[:32767]
+            cell = ws.cell(row=row_idx, column=col_idx, value=value)
+            if isinstance(value, str):
+                # Metadata is data, not executable spreadsheet formulas.
+                cell.data_type = 's'
 
     if cfg.auto_filter and ws.max_row >= 1:
         last_col = get_column_letter(len(headers))
@@ -198,7 +210,16 @@ def write_scrape_excel(records: List[ScrapeExcelRecord]) -> str | None:
         letter = get_column_letter(idx)
         ws.column_dimensions[letter].width = min(48, max(10, len(_title) + 2))
 
-    wb.save(out_abs)
+    # Write a temporary workbook on the same filesystem before replacing the report.
+    fd, temp_path = tempfile.mkstemp(prefix='.javsp-report-', suffix='.xlsx', dir=parent)
+    os.close(fd)
+    try:
+        wb.save(temp_path)
+        os.replace(temp_path, out_abs)
+    finally:
+        wb.close()
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
     ok = sum(1 for r in records if r.scrape_success)
     fail = len(records) - ok
     logger.info('Excel 報表已寫入: %s（共 %s 列，成功 %s、失敗 %s）', out_abs, len(rows), ok, fail)
