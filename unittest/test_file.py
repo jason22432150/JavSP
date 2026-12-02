@@ -258,3 +258,97 @@ def test_scan_movies__n_video_with_ad(prepare_files):
     assert len(movies) == 2
     assert movies[0].dvdid == 'ABC-123' and movies[1].dvdid == 'DEF-456'
     assert all(len(i.files) == 1 for i in movies)
+
+
+def test_scan_empty_ignore_patterns(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    cfg = file_mod.Cfg()
+    scanner = cfg.scanner.model_copy(update={'ignored_folder_name_pattern': [], 'minimum_size': 1})
+    monkeypatch.setattr(file_mod, 'Cfg', lambda: cfg.model_copy(update={'scanner': scanner}))
+    folder = tmp_path / 'nested'
+    folder.mkdir()
+    (folder / 'ABC-123.mp4').write_bytes(b'x')
+    assert len(scan_movies(str(tmp_path))) == 1
+
+
+def test_scan_failure_state_is_reset(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    cfg = file_mod.Cfg()
+    scanner = cfg.scanner.model_copy(update={'minimum_size': 1})
+    monkeypatch.setattr(file_mod, 'Cfg', lambda: cfg.model_copy(update={'scanner': scanner}))
+    monkeypatch.setattr(file_mod, 'get_id', lambda path: None)
+    monkeypatch.setattr(file_mod, 'get_cid', lambda path: None)
+    path = tmp_path / 'unknown.mp4'
+    path.write_bytes(b'x')
+    assert scan_movies(str(tmp_path)) == []
+    assert len(file_mod.get_failed_when_scan()) == 1
+    path.unlink()
+    assert scan_movies(str(tmp_path)) == []
+    assert file_mod.get_failed_when_scan() == []
+
+
+def test_scan_continues_after_missing_file(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    cfg = file_mod.Cfg()
+    scanner = cfg.scanner.model_copy(update={'minimum_size': 1})
+    monkeypatch.setattr(file_mod, 'Cfg', lambda: cfg.model_copy(update={'scanner': scanner}))
+    (tmp_path / 'ABC-123.mp4').write_bytes(b'x')
+    (tmp_path / 'DEF-456.mp4').write_bytes(b'x')
+    original = os.path.getsize
+
+    def getsize(path):
+        if os.path.basename(path) == 'DEF-456.mp4':
+            raise FileNotFoundError(path)
+        return original(path)
+
+    monkeypatch.setattr(file_mod.os.path, 'getsize', getsize)
+    movies = scan_movies(str(tmp_path))
+    assert [movie.dvdid for movie in movies] == ['ABC-123']
+
+
+def test_scan_continues_after_unreadable_folder(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    cfg = file_mod.Cfg()
+    scanner = cfg.scanner.model_copy(update={'minimum_size': 1, 'skip_nfo_dir': True})
+    monkeypatch.setattr(file_mod, 'Cfg', lambda: cfg.model_copy(update={'scanner': scanner}))
+    (tmp_path / 'ABC-123.mp4').write_bytes(b'x')
+    blocked = tmp_path / 'blocked'
+    blocked.mkdir()
+    (blocked / 'DEF-456.mp4').write_bytes(b'x')
+    original = os.listdir
+
+    def listdir(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(path)
+        return original(path)
+
+    monkeypatch.setattr(file_mod.os, 'listdir', listdir)
+    movies = scan_movies(str(tmp_path))
+    assert [movie.dvdid for movie in movies] == ['ABC-123']
+
+
+def test_macos_filename_cannot_contain_slash(monkeypatch):
+    import javsp.file as file_mod
+
+    monkeypatch.setattr(file_mod, 'platform', 'darwin')
+    assert file_mod.replace_illegal_chars('A/B:C') == 'A／B：C'
+
+
+def test_format_large_file_size():
+    from javsp.file import get_fmt_size
+
+    assert get_fmt_size(1024 ** 5) == '1.00 PiB'
+    assert get_fmt_size(1024 ** 4) == '1.00 TiB'
+
+
+def test_subtitle_extension_is_case_insensitive(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    monkeypatch.setattr(file_mod, '_sub_files', {})
+    path = tmp_path / 'ABC-123.SRT'
+    path.write_text('sample', encoding='utf-8')
+    assert file_mod.find_subtitle_in_dir(str(tmp_path), 'ABC-123') == str(path)

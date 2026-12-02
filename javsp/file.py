@@ -29,31 +29,43 @@ def scan_movies(root: str) -> List[Movie]:
     # 2. 允许分片间的编号有公共的前导符（如编号01, 02, 03），因为求prefix时前导符也会算进去
 
     # 扫描所有影片文件并获取它们的番号
+    failed_items.clear()
+    scanner = Cfg().scanner
     dic = {}    # avid: [abspath1, abspath2...]
     small_videos = {}
-    ignore_folder_name_pattern = re.compile('|'.join(Cfg().scanner.ignored_folder_name_pattern))
-    for dirpath, dirnames, filenames in os.walk(root):
+    patterns = scanner.ignored_folder_name_pattern
+    ignore_folder_name_pattern = re.compile('|'.join(patterns)) if patterns else None
+    extensions = {ext.lower() for ext in scanner.filename_extensions}
+    for dirpath, dirnames, filenames in os.walk(root, onerror=lambda exc: logger.warning('無法掃描資料夾: %s', exc)):
+        dirnames.sort()
+        filenames.sort()
         for name in dirnames.copy():
-            if ignore_folder_name_pattern.match(name):
+            if ignore_folder_name_pattern is not None and ignore_folder_name_pattern.match(name):
                 dirnames.remove(name)
             # 移除有 nfo 的資料夾（與上一段擇一；避免同一資料夾被 remove 兩次）
-            elif Cfg().scanner.skip_nfo_dir:
+            elif scanner.skip_nfo_dir:
                 sub = os.path.join(dirpath, name)
-                if any(
-                    file.lower().endswith(".nfo")
-                    for file in os.listdir(sub)
-                    if isinstance(file, str)
-                ):
-                    print(f"skip file {name}")
+                try:
+                    entries = os.listdir(sub)
+                except OSError as exc:
+                    logger.warning('無法讀取資料夾 %s: %s', sub, exc)
+                    dirnames.remove(name)
+                    continue
+                if any(entry.lower().endswith('.nfo') for entry in entries):
+                    logger.debug('略過已有 NFO 的資料夾: %s', sub)
                     dirnames.remove(name)
 
         for file in filenames:
             ext = os.path.splitext(file)[1].lower()
-            if ext in Cfg().scanner.filename_extensions:
+            if ext in extensions:
                 fullpath = os.path.join(dirpath, file)
-                # 忽略小于指定大小的文件
-                filesize = os.path.getsize(fullpath)
-                if filesize < Cfg().scanner.minimum_size:
+                # 檔案可能在列出後被移除，或因權限問題無法讀取。
+                try:
+                    filesize = os.path.getsize(fullpath)
+                except OSError as exc:
+                    logger.warning('無法讀取檔案大小 %s: %s', fullpath, exc)
+                    continue
+                if filesize < scanner.minimum_size:
                     small_videos.setdefault(file, []).append(fullpath)
                     continue
                 dvdid = get_id(fullpath)
@@ -183,7 +195,7 @@ def replace_illegal_chars(name):
         for c, rep in charmap.items():
             name = name.replace(c, rep)
     elif platform == "darwin":  # MAC OS X
-        name = name.replace(':', '：')
+        name = name.replace(':', '：').replace('/', '／')
     else:   # 其余都当做Linux处理
         name = name.replace('/', '／')
     # 处理连续多个英文句点.
@@ -226,9 +238,9 @@ def get_fmt_size(file_or_size) -> str:
         size = file_or_size
     else:
         size = os.path.getsize(file_or_size)
-    for unit in ['','Ki','Mi','Gi','Ti']:
+    for unit in ['', 'Ki', 'Mi', 'Gi', 'Ti', 'Pi', 'Ei', 'Zi', 'Yi']:
         # 1023.995: to avoid rounding bug when format str, e.g. 1048571 -> 1024.0 KiB
-        if abs(size) < 1023.995:
+        if abs(size) < 1023.995 or unit == 'Yi':
             return f"{size:3.2f} {unit}B"
         size /= 1024.0
 
@@ -244,7 +256,7 @@ def find_subtitle_in_dir(folder: str, dvdid: str):
         for dirpath, dirnames, filenames in os.walk(folder):
             for file in filenames:
                 basename, ext = os.path.splitext(file)
-                if ext in SUB_EXTENSIONS:
+                if ext.lower() in SUB_EXTENSIONS:
                     match_id = get_id(basename)
                     if match_id:
                         folder_data[match_id.upper()] = os.path.join(dirpath, file)
