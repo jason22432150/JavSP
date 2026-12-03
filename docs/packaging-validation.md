@@ -7,3 +7,7 @@ Docker builds use Python 3.12 and the locked runtime dependency set. The builder
 The development CI builds an unpushed local image and runs offline help plus runtime-layout checks. No host media directory is mounted; the check does not access external sites or modify user files. It does not certify runtime workloads or a registry release.
 
 The final image retains the existing root execution default for compatibility with bind-mounted directories. Restrict mounted paths and choose an appropriate UID/GID at deployment where supported. Base-image OS vulnerabilities are not covered by the Python dependency audit.
+
+## Docker validation and release gate
+
+Run 47013145031 passed the offline container checks, 81 tests and a zero-finding dependency audit. The reported local image size was 99,949,411 bytes. The basic workflow now includes executable packaging on tag and manual cross-platform runs, avoiding duplicate runners. A one-time development-branch exception enables P08 acceptance. Docker publication is a reusable workflow called only after all basic matrix jobs succeed on a version tag; it tests the exact local image before pushing. Manual Docker checks build without pushing. The existing independent external network workflow stays separate, and its tracebacks no longer dump local variables. No release or registry write is performed by the acceptance branch.

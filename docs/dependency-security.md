@@ -36,3 +36,7 @@ Run 47009859016 passed 81 offline tests for both committed and candidate depende
 ## Third candidate adopted
 
 Run 47011052668 passed both sets of 81 offline tests and reported no known vulnerabilities or adverse project statuses in 75 packages. Candidate lock SHA-256 verified before adoption: 6d548d60d5e03efb525d0a5990d62411fd352e5abf201555a7c5a2d3484476bc. Python minimum is 3.11.5; use 3.12 for development. Temporary candidate-generation and log-export steps were removed. Linux executable build and help smoke test are temporarily enabled on the development branch to validate the cx_Freeze 8.7.4 update. The separate release packaging workflows are not yet verified; a failing release-tag basic CI is not itself a barrier to independent release jobs.
+
+## Release workflow integration
+
+Version-tag CI now runs the dependency audit and offline test matrix before the Docker publication job. The standalone executable workflow is consolidated into the matrix; packaging is not a daily requirement. Manual cross-platform validation also requires a successful audit. Audit findings on ordinary development pushes remain advisory.
