@@ -26,7 +26,7 @@ def main():
         with tempfile.TemporaryDirectory() as cwd:
             result = subprocess.run(command + ['--output-demo', '--plain', '--output-mode', mode],
                                     cwd=cwd, env=env, capture_output=True, timeout=60)
-            assert result.returncode == 0, result.stderr.decode('utf-8', errors='replace')
+            assert result.returncode == 0, (f'{mode}: exit {result.returncode}\n' + (result.stdout + result.stderr).decode('utf-8', errors='replace'))
             output = (result.stdout + result.stderr).decode('utf-8')
             assert '\x1b' not in output, repr(output)
             assert 'E2001' in output and '成功：1' in output and '失敗：1' in output, output

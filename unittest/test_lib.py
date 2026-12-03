@@ -24,3 +24,31 @@ def test_detect_special_attr():
     assert run('STARS225uC.mp4', 'STARS-225') == 'UC'
     assert run('STARS-225CD1.mp4', 'STARS-225') == ''
     assert run('stars225cd2.mp4', 'STARS-225') == ''
+
+
+def test_resource_path_frozen_independent_of_cwd(tmp_path, monkeypatch):
+    from pathlib import Path
+    bundle = tmp_path / 'bundle'
+    launch = tmp_path / 'launch'
+    bundle.mkdir()
+    launch.mkdir()
+    (bundle / 'image').mkdir()
+    (bundle / 'image' / 'resource.txt').write_text('bundled', encoding='utf-8')
+    (launch / 'image').mkdir()
+    (launch / 'image' / 'resource.txt').write_text('wrong', encoding='utf-8')
+    monkeypatch.setattr(sys, 'frozen', True, raising=False)
+    monkeypatch.setattr(sys, 'executable', str(bundle / 'JavSP.exe'))
+    monkeypatch.chdir(launch)
+    path = Path(resource_path('image/resource.txt'))
+    assert path == bundle / 'image' / 'resource.txt'
+    assert path.read_text(encoding='utf-8') == 'bundled'
+    monkeypatch.chdir(tmp_path)
+    assert Path(resource_path('image/resource.txt')) == path
+
+
+def test_resource_path_source_independent_of_cwd(tmp_path, monkeypatch):
+    from pathlib import Path
+    import javsp.lib as lib
+    monkeypatch.setattr(sys, 'frozen', False, raising=False)
+    monkeypatch.chdir(tmp_path)
+    assert Path(resource_path('config.yml')) == Path(lib.__file__).resolve().parent.parent / 'config.yml'

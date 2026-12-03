@@ -620,9 +620,10 @@ def error_exit(success, err_info):
 
 def entry():
     # Console changes belong to CLI execution, not module import.
-    reconfigure = getattr(sys.stdout, 'reconfigure', None)
-    if callable(reconfigure):
-        reconfigure(encoding='utf-8')
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if callable(reconfigure):
+            reconfigure(encoding='utf-8', errors='backslashreplace')
     options = parse_output_options()
     if options.output_demo:
         from javsp.output.demo import render_demo

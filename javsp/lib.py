@@ -16,12 +16,13 @@ def re_escape(s: str) -> str:
 
 
 def resource_path(path: str) -> str:
-    """获取一个随代码打包的文件在解压后的路径"""
+    """Resolve bundled resources independently of the current working directory."""
     if getattr(sys, "frozen", False):
-        return path
+        # cx_Freeze places resources beside the executable, not in the launch cwd.
+        root = Path(sys.executable).resolve().parent
     else:
-        path_joined = Path(__file__).parent.parent / path
-        return str(path_joined)
+        root = Path(__file__).resolve().parent.parent
+    return str(root / path)
 
 
 def strftime_to_minutes(s: str) -> int:
