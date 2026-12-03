@@ -1,0 +1,9 @@
+# Packaging and container verification
+
+Daily validation uses a single Ubuntu Python 3.12 job. Run 47012080535 validated the committed security lock, Linux cx_Freeze 8.7.4 build, and the packaged executable's help command. It did not test normal processing or the other OS binaries.
+
+Docker builds use Python 3.12 and the locked runtime dependency set. The builder retains Git history for dynamic version calculation; the final image copies only the application, required resources, license and virtual environment. Local cookie folders, environment files and build output are excluded from the Docker build context. The image still includes the checked-in default configuration; do not put private credentials in that file or commit them.
+
+The development CI builds an unpushed local image and runs offline help plus runtime-layout checks. No host media directory is mounted; the check does not access external sites or modify user files. It does not certify runtime workloads or a registry release.
+
+The final image retains the existing root execution default for compatibility with bind-mounted directories. Restrict mounted paths and choose an appropriate UID/GID at deployment where supported. Base-image OS vulnerabilities are not covered by the Python dependency audit.

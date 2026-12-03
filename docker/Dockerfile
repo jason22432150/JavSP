@@ -5,7 +5,8 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    UV_NO_DEV=1
+    UV_NO_DEV=1 \
+    UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /app
 
@@ -24,7 +25,13 @@ FROM python:3.12-slim-bookworm AS runner
 
 WORKDIR /app
 
-COPY --from=builder /app /app
+# Keep runtime code, locked environment, and required resources only.
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/javsp /app/javsp
+COPY --from=builder /app/config.yml /app/config.yml
+COPY --from=builder /app/data /app/data
+COPY --from=builder /app/image /app/image
+COPY --from=builder /app/LICENSE /app/LICENSE
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1

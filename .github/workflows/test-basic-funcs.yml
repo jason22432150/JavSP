@@ -85,14 +85,16 @@ jobs:
           echo "::warning::Dependency audit reported findings or failed to execute. Review dependency-audit.txt before releasing."
           echo "Dependency audit needs review. See dependency-audit.txt in the test artifacts." >> "$GITHUB_STEP_SUMMARY"
 
-      # Temporary P07 Linux packaging validation on this development branch.
-      - name: Build Linux executable and smoke test
+      # Temporary P07 Docker validation on the existing Linux runner.
+      - name: Build Docker image and smoke test
         if: github.ref == 'refs/heads/fix/stability-architecture' && matrix.os == 'ubuntu-latest'
         shell: bash
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
-          uv run --frozen python setup.py build_exe -b dist
-          (cd dist && ./JavSP --help)
+          docker build -f docker/Dockerfile -t javsp-ci:local .
+          docker run --rm --network none javsp-ci:local --help
+          docker run --rm --network none --entrypoint python javsp-ci:local -c "import sys, importlib.util; from pathlib import Path; assert sys.version_info[:2] == (3, 12); assert Path('/app/config.yml').is_file(); assert not Path('/app/.git').exists(); assert not Path('/app/cookies').exists(); assert importlib.util.find_spec('pytest') is None; print('Runtime layout verified')"
+          docker image inspect javsp-ci:local --format '{{.Size}}'
 
       - name: Upload test reports
         uses: actions/upload-artifact@v4

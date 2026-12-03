@@ -4,3 +4,24 @@
 .vscode/
 .devcontainer/
 **/*.log
+
+# Local-only files; keep .git for dynamic version resolution in builder.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+env/
+ENV/
+.python-version
+cookies/
+chromedriver/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+**/*.egg-info/
+coverage.xml
+test-results.xml
+dependency-audit.txt
