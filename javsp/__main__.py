@@ -25,9 +25,11 @@ from javsp.logging_setup import setup_file_logging, setup_console_logging
 from javsp.output.console import make_console, write_line
 from javsp.output.progress import BatchProgress, suppress_legacy_progress
 from javsp.output.errors import ERRORS, StepFailure, classify_error, log_error
+from javsp.output.summary import build_summary, render_summary, write_session_reports
+from pathlib import Path
 from javsp.output.options import parse_output_options
 from javsp.reporting import (
-    CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
+    CrawlerAttemptReport, format_crawl_failure_for_excel,
 )
 
 
@@ -371,7 +373,7 @@ def process_poster(movie: Movie):
             fanart_cropped = add_label_to_poster(fanart_cropped, UNCENSORED_MARK_FILE, LabelPostion.BOTTOM_LEFT)
     fanart_cropped.save(movie.poster_file)
 
-def RunNormalMode(all_movies, *, show_progress=True, console=None):
+def RunNormalMode(all_movies, *, show_progress=True, console=None, report_root=None):
     """普通整理模式；回傳每部片的 Excel 紀錄列表（含刮削失敗列）。"""
     def check_step(result, msg='處理步驟失敗', code='E4002'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
@@ -391,7 +393,8 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
     console = make_console() if console is None else console
     progress = BatchProgress(console, len(all_movies), enabled=show_progress)
     export_records: List[ScrapeExcelRecord] = []
-    crawl_session: List[Tuple[str, str, List[CrawlerAttemptReport]]] = []
+    started = time.monotonic()
+    finished = False
     progress.start()
     try:
         for movie in all_movies:
@@ -405,8 +408,6 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
                 # 依次执行各个步骤
                 inner_bar.set_description('處理資料')
                 all_info, crawl_reports = parallel_crawler(movie)
-                label = movie.dvdid or (movie.cid if movie.cid else '?')
-                crawl_session.append((label, movie.data_src, crawl_reports))
                 msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
                 # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
                 if not all_info:
@@ -523,9 +524,21 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
             finally:
                 if len(export_records) > previous_count:
                     progress.finish_item(export_records[-1].scrape_success)
+        finished = True
     finally:
         progress.stop()
-        print_crawl_session_summary(crawl_session)
+        summary = build_summary(len(all_movies), export_records, time.monotonic() - started,
+                                interrupted=not finished)
+        render_summary(console, summary)
+        if report_root is not None:
+            try:
+                directory = write_session_reports(report_root, summary)
+                logger.debug('執行報告：%s', directory)
+                console.print('完整日誌：JavSP.log')
+                write_line(f'執行報告：{directory}')
+            except OSError as exc:
+                log_error(logger, classify_error(exc, fallback='E6001'), stage='輸出執行報告',
+                          action='未完成報告輸出；既有處理結果不變', exc=exc)
     return export_records
 
 
@@ -664,7 +677,7 @@ def entry():
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
     scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress,
-                                   console=console)
+                                   console=console, report_root=Path(log_path).parent / 'reports')
     try:
         excel_path = write_scrape_excel(scrape_records)
     except Exception as e:

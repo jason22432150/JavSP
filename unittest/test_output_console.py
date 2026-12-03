@@ -279,3 +279,65 @@ def test_progress_retains_current_step_without_rendering():
     progress.set_description('寫入報表')
     assert progress.current_step == '寫入報表'
     progress.finish_item(False)
+
+
+def _result(success, code='', detail='private detail'):
+    from types import SimpleNamespace
+    return SimpleNamespace(scrape_success=success, error_code=code, fail_reason=detail)
+
+
+def test_summary_counts_and_unknown_error_fallback():
+    from javsp.output.summary import build_summary
+    result = build_summary(5, [_result(True), _result(False, 'E2001'),
+                               _result(False, 'E2001'), _result(False, 'unknown')], 2.5,
+                           interrupted=True)
+    assert (result.succeeded, result.failed, result.remaining) == (1, 3, 1)
+    assert result.error_counts == {'E2001': 2, 'E9001': 1}
+    assert result.interrupted and result.elapsed_seconds == 2.5
+
+
+def test_summary_rejects_impossible_counts():
+    from javsp.output.summary import build_summary
+    with pytest.raises(ValueError):
+        build_summary(0, [_result(True)], 0)
+
+
+def test_plain_summary_has_no_ansi_or_raw_exception():
+    from javsp.output.summary import build_summary, render_summary
+    stream = io.StringIO()
+    render_summary(make_console(stream=stream, plain=True),
+                   build_summary(2, [_result(True), _result(False, 'E2001')], 0.3))
+    output = stream.getvalue()
+    assert all(x in output for x in ('成功：1', '失敗：1', '未完成：0', 'E2001'))
+    assert 'private detail' not in output and '\x1b' not in output
+
+
+def test_session_reports_are_unique_and_minimized(tmp_path):
+    import json
+    from javsp.output.summary import build_summary, write_session_reports
+    summary = build_summary(3, [_result(True), _result(False, 'E2002')], 1)
+    first = write_session_reports(tmp_path / 'reports', summary)
+    second = write_session_reports(tmp_path / 'reports', summary)
+    assert first != second
+    assert sorted(p.name for p in first.iterdir()) == ['errors.txt', 'session.json', 'summary.txt']
+    data = json.loads((first / 'session.json').read_text(encoding='utf-8'))
+    assert data['schema_version'] == 1 and data['remaining'] == 1
+    assert data['items'][1] == {'index': 2, 'status': 'failed', 'error_code': 'E2002'}
+    assert 'E2002' in (first / 'errors.txt').read_text(encoding='utf-8')
+    assert all('private detail' not in p.read_text(encoding='utf-8') for p in first.iterdir())
+
+
+def test_empty_session_and_interrupted_status():
+    from javsp.output.summary import build_summary, summary_lines
+    result = build_summary(3, [], 1, interrupted=True)
+    assert result.remaining == 3 and result.failed == 0
+    assert summary_lines(result)[0] == '執行中斷'
+
+
+def test_report_root_not_directory(tmp_path):
+    from javsp.output.summary import build_summary, write_session_reports
+    target = tmp_path / 'file'
+    target.write_text('keep', encoding='utf-8')
+    with pytest.raises(OSError):
+        write_session_reports(target, build_summary(0, [], 0))
+    assert target.read_text(encoding='utf-8') == 'keep'

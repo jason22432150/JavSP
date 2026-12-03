@@ -174,3 +174,5 @@ docker run --rm -v /path/to/videos:/video ghcr.io/Yuukiy/javsp:latest
 - `--no-color`：關閉色彩（仍允許動態進度）。
 
 完整日誌仍保存在啟動目錄的 JavSP.log。
+
+每次進入批次處理後，結束時顯示成功、失敗、未完成數及耗時，並在啟動目錄的 reports/ 建立獨立執行目錄，包含 summary.txt、errors.txt 和 session.json。新報告只記錄項目序號、狀態及錯誤代碼，不複製原始例外或檔案名稱；既有 Excel 報表不變。報告暫無自動清理功能。
