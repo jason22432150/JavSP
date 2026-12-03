@@ -2,7 +2,7 @@
 
 Daily CI remains Ubuntu with Python 3.12. The lockfile is checked before installation and is not regenerated in CI. The existing functional tests remain a required part of development.
 
-The dependency audit uses the uv-native audit command against the committed lockfile, including optional dependencies. It queries public vulnerability data; unlike the offline regression tests it needs network access. It is currently advisory: an audit failure or finding produces a warning and the audit output is uploaded with test reports. This is not a security pass. Review findings and scanner failures before releasing.
+The dependency audit uses the uv-native audit command against the committed lockfile, including optional dependencies. It queries public vulnerability data; unlike the offline regression tests it needs network access. Daily branch audits are advisory: findings or execution failures produce a warning and the audit output is uploaded with test reports. Release-tag basic CI treats an audit failure as a failing step. This is not a guarantee of security. Review findings and scanner failures before releasing.
 
 ## Reproduce locally
 
@@ -32,3 +32,7 @@ Run 47009457200 passed all 81 offline tests and CLI smoke checks. Audit findings
 ## Second candidate adopted
 
 Run 47009859016 passed 81 offline tests for both committed and candidate dependencies. Audit findings fell from 94 initially to 8. The candidate lock SHA-256 was independently verified before adoption: bd910a6c7d84739594ad86284be623c64ab479276efe1759e7d6fe7d8213ec13. The committed Python minimum is now 3.11, and the recommended development version remains 3.12. Remaining findings: cryptography (1), lief (1), setuptools (3), soupsieve (3). The third candidate raises the Python patch floor to 3.11.5, upgrades cryptography and relaxes packaging/cx-freeze constraints to allow patched transitive dependencies. Packaging compatibility still needs a separate build check; do not infer a packaging pass from the offline tests.
+
+## Third candidate adopted
+
+Run 47011052668 passed both sets of 81 offline tests and reported no known vulnerabilities or adverse project statuses in 75 packages. Candidate lock SHA-256 verified before adoption: 6d548d60d5e03efb525d0a5990d62411fd352e5abf201555a7c5a2d3484476bc. Python minimum is 3.11.5; use 3.12 for development. Temporary candidate-generation and log-export steps were removed. Linux executable build and help smoke test are temporarily enabled on the development branch to validate the cx_Freeze 8.7.4 update. The separate release packaging workflows are not yet verified; a failing release-tag basic CI is not itself a barrier to independent release jobs.

@@ -86,7 +86,7 @@ uv run javsp -c config.yml
 
 | 項目 | 說明 |
 |------|------|
-| Python | 需 **3.11–3.12**（建議 3.12） |
+| Python | 需 **3.11.5–3.12.x**（建議 3.12） |
 | 代理 | 站點連不上時，在 `network.proxy_server` 設定 |
 | 舊版 `config.ini` | 用 [`tools/config_migration.py`](./tools/config_migration.py) 遷移到 `config.yml` |
 | WebUI | **不提供**；本專案為 CLI 工具 |
