@@ -1,0 +1,22 @@
+# Dependency security maintenance
+
+Daily CI remains Ubuntu with Python 3.12. The lockfile is checked before installation and is not regenerated in CI. The existing functional tests remain a required part of development.
+
+The dependency audit uses the uv-native audit command against the committed lockfile, including optional dependencies. It queries public vulnerability data; unlike the offline regression tests it needs network access. It is currently advisory: an audit failure or finding produces a warning and the audit output is uploaded with test reports. This is not a security pass. Review findings and scanner failures before releasing.
+
+## Reproduce locally
+
+- `uv lock --check`: verify that the checked-in lock matches the dependency specification.
+- `uv audit --frozen`: report known issues in the locked dependency set without changing it. Use a recent uv release that supports this command.
+- `uv sync --frozen --extra dev`: install the exact locked versions and development dependencies.
+- `uv run --frozen python -m pytest unittest/test_file.py unittest/test_cli_support.py unittest/test_naming.py unittest/test_excel_export.py unittest/test_datatype_rename_duplicate.py`: run local regression checks before changing dependencies.
+
+## Upgrade procedure
+
+1. Review vulnerability IDs, affected and patched versions, and whether the package is used at runtime or only during development.
+2. Adjust only the relevant constraints in pyproject.toml, then regenerate uv.lock with uv using targeted package upgrades. Never edit package hashes manually.
+3. Review the resolved versions and lockfile diff; run the full basic CI and CLI smoke checks.
+4. Repeat the audit. Track findings that cannot be resolved rather than suppressing them silently.
+5. Run the appropriate manual packaging checks before release. A passing functional CI alone does not establish dependency security.
+
+Initial known examples (not an exhaustive audit): requests 2.31.0 is affected by CVE-2024-35195; Pillow 10.2.0 is affected by CVE-2024-28219. The current constraints and lockfile remain unchanged pending resolution and regression testing.

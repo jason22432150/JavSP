@@ -41,6 +41,9 @@ jobs:
           enable-cache: true
           python-version: 3.12
 
+      - name: Verify lockfile is current
+        run: uv lock --check
+
       - name: Install locked dependencies
         run: uv sync --frozen --extra dev
 
@@ -64,6 +67,24 @@ jobs:
           unittest/test_naming.py
           --junitxml=test-results.xml
 
+      - name: Audit locked dependencies
+        id: dependency_audit
+        if: ${{ always() && !cancelled() && matrix.os == 'ubuntu-latest' }}
+        continue-on-error: true
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          uv --version
+          uv audit --frozen --color never 2>&1 | tee dependency-audit.txt
+
+      - name: Flag dependency audit findings or errors
+        if: ${{ always() && steps.dependency_audit.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo "::warning::Dependency audit reported findings or failed to execute. Review dependency-audit.txt before releasing."
+          echo "Dependency audit needs review. See dependency-audit.txt in the test artifacts." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload test reports
         uses: actions/upload-artifact@v4
         if: ${{ always() }}
@@ -72,5 +93,6 @@ jobs:
           path: |
             test-results.xml
             JavSP.log
+            dependency-audit.txt
           if-no-files-found: ignore
           retention-days: 7
