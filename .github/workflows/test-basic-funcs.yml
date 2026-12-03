@@ -41,6 +41,17 @@ jobs:
           enable-cache: true
           python-version: 3.12
 
+      # Temporary branch-only candidate resolution. Remove after review and lockfile adoption.
+      - name: Resolve security upgrade candidate
+        if: github.ref == 'refs/heads/fix/stability-architecture' && matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          uv run --no-project --python 3.12 python tools/prepare_security_upgrade.py
+          uv lock --upgrade-package requests --upgrade-package pillow --upgrade-package tqdm
+          cp pyproject.toml candidate-pyproject.toml
+          cp uv.lock candidate-uv.lock
+          uv lock --check
+
       - name: Verify lockfile is current
         run: uv lock --check
 
@@ -85,6 +96,28 @@ jobs:
           echo "::warning::Dependency audit reported findings or failed to execute. Review dependency-audit.txt before releasing."
           echo "Dependency audit needs review. See dependency-audit.txt in the test artifacts." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record candidate lockfile for review
+        if: ${{ !cancelled() && hashFiles('candidate-uv.lock') != '' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          import tomllib
+          raw = Path('candidate-uv.lock').read_bytes()
+          data = tomllib.loads(raw.decode('utf-8'))
+          for package in data.get('package', []):
+              source = package.get('source', {})
+              if source not in ({'registry': 'https://pypi.org/simple'}, {'editable': '.'}, {'virtual': '.'}):
+                  raise SystemExit('Non-public registry or unexpected source: review artifact manually')
+          print('CANDIDATE_LOCK_SHA256 ' + hashlib.sha256(raw).hexdigest())
+          print('CANDIDATE_LOCK_BYTES ' + str(len(raw)))
+          # Numbered JSON-encoded lines allow review without repository write permissions.
+          import json
+          for index, line in enumerate(raw.decode('utf-8').splitlines(keepends=True)):
+              print(f'CANDIDATE_LOCK_LINE {index} ' + json.dumps(line))
+          PY
+
       - name: Upload test reports
         uses: actions/upload-artifact@v4
         if: ${{ always() }}
@@ -94,5 +127,7 @@ jobs:
             test-results.xml
             JavSP.log
             dependency-audit.txt
+            candidate-pyproject.toml
+            candidate-uv.lock
           if-no-files-found: ignore
           retention-days: 7

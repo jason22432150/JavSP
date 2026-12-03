@@ -20,3 +20,7 @@ The dependency audit uses the uv-native audit command against the committed lock
 5. Run the appropriate manual packaging checks before release. A passing functional CI alone does not establish dependency security.
 
 Initial known examples (not an exhaustive audit): requests 2.31.0 is affected by CVE-2024-35195; Pillow 10.2.0 is affected by CVE-2024-28219. The current constraints and lockfile remain unchanged pending resolution and regression testing.
+
+## First candidate (2026-12-03)
+
+The first audit found 94 known vulnerabilities in 14 affected packages; 81 offline tests passed. Test the direct requests, Pillow and tqdm upgrades on the existing Ubuntu runner before adopting the generated lock. Pillow's proposed range allows the resolver to choose a compatible version for each supported Python version; any remaining findings must be tracked. Candidate resolution is read-only with respect to GitHub. No automated push, new credentials, or repository write permission is required. The original dependency files stay unchanged until the candidate is reviewed and committed.
