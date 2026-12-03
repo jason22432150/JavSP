@@ -43,6 +43,7 @@ class BatchProgress:
         self.succeeded = 0
         self.failed = 0
         self._active = False
+        self.current_step = '準備處理'
         self._started = False
         self._display = Progress(
             TextColumn('{task.description}', markup=False),
@@ -81,13 +82,15 @@ class BatchProgress:
     def begin_item(self, total_steps: int) -> None:
         if self._active or self.completed >= self.total:
             raise RuntimeError('Invalid progress item lifecycle')
+        self.current_step = '準備處理'
         self._display.reset(self._item, total=total_steps, completed=0,
-                            description='準備處理', visible=True)
+                            description=self.current_step, visible=True)
         self._active = True
 
     def set_description(self, text: str) -> None:
         if self._active:
-            self._display.update(self._item, description=single_line(text))
+            self.current_step = single_line(text)
+            self._display.update(self._item, description=self.current_step)
 
     def update(self, advance: int = 1) -> None:
         if self._active:

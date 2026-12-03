@@ -220,3 +220,62 @@ def test_legacy_progress_sink_preserves_counters(monkeypatch):
         assert bar.n == 2
         assert bar.format_dict['total'] == 4
         assert bar.format_dict['elapsed'] >= 0
+
+
+@pytest.mark.parametrize('error,expected', [
+    (PermissionError('private path'), 'E2001'),
+    (FileExistsError('private path'), 'E2002'),
+    (FileNotFoundError('private path'), 'E2003'),
+    (OSError(__import__('errno').ENOSPC, 'disk full'), 'E2004'),
+    (OSError(__import__('errno').EROFS, 'readonly'), 'E2005'),
+    (OSError('other'), 'E2006'),
+    (RuntimeError('permission denied'), 'E9001'),
+])
+def test_error_classification_uses_types_not_message(error, expected):
+    from javsp.output.errors import classify_error
+    assert classify_error(error).code == expected
+
+
+def test_explicit_step_error_and_fallback():
+    from javsp.output.errors import StepFailure, classify_error
+    assert classify_error(StepFailure('E4001', 'detail')).code == 'E4001'
+    assert classify_error(ValueError('detail'), fallback='E6001').code == 'E6001'
+    assert classify_error(PermissionError(), fallback='E6001').code == 'E2001'
+
+
+def test_friendly_error_does_not_claim_file_integrity():
+    from javsp.output.errors import classify_error, format_error
+    text = format_error(classify_error(PermissionError('secret path')),
+                        stage='寫入檔案', action='停止此項目')
+    assert all(part in text for part in ('E2001', '權限不足', '寫入檔案', '建議', '停止此項目'))
+    assert 'secret path' not in text
+    assert '原始檔案安全' not in text
+
+
+def test_error_log_separates_friendly_message_and_debug_details():
+    from javsp.output.errors import classify_error, log_error
+    stream = io.StringIO()
+    logger = logging.Logger('test.error', logging.DEBUG)
+    logger.addHandler(ConsoleHandler(make_console(stream=stream, plain=True), 'normal'))
+    detail = io.StringIO()
+    handler = logging.StreamHandler(detail)
+    handler.setLevel(logging.DEBUG)
+    logger.addHandler(handler)
+    try:
+        raise PermissionError('test private detail')
+    except PermissionError as exc:
+        log_error(logger, classify_error(exc), stage='輸出報表',
+                  action='停止執行', exc=exc)
+    assert 'E2001' in stream.getvalue()
+    assert 'test private detail' not in stream.getvalue()
+    assert 'Traceback' not in stream.getvalue()
+    assert 'test private detail' in detail.getvalue()
+
+
+def test_progress_retains_current_step_without_rendering():
+    from javsp.output.progress import BatchProgress
+    progress = BatchProgress(make_console(stream=io.StringIO(), plain=True), 1)
+    progress.begin_item(2)
+    progress.set_description('寫入報表')
+    assert progress.current_step == '寫入報表'
+    progress.finish_item(False)

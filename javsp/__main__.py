@@ -24,6 +24,7 @@ logger = logging.getLogger('main')
 from javsp.logging_setup import setup_file_logging, setup_console_logging
 from javsp.output.console import make_console, write_line
 from javsp.output.progress import BatchProgress, suppress_legacy_progress
+from javsp.output.errors import ERRORS, StepFailure, classify_error, log_error
 from javsp.output.options import parse_output_options
 from javsp.reporting import (
     CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
@@ -372,12 +373,12 @@ def process_poster(movie: Movie):
 
 def RunNormalMode(all_movies, *, show_progress=True, console=None):
     """普通整理模式；回傳每部片的 Excel 紀錄列表（含刮削失敗列）。"""
-    def check_step(result, msg='處理步驟失敗'):
+    def check_step(result, msg='處理步驟失敗', code='E4002'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
         if result:
             inner_bar.update()
         else:
-            raise Exception(msg + '\n')
+            raise StepFailure(code, msg + '\n')
 
     total_step = 6
     if Cfg().translator.engine:
@@ -409,12 +410,15 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
                 msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
                 # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
                 if not all_info:
-                    logger.error(msg.strip())
+                    log_error(logger, ERRORS['E4001'], stage=progress.current_step,
+                              action='此項目失敗，繼續其他項目')
+                    logger.debug('%s', msg.strip())
                     export_records.append(
                         ScrapeExcelRecord(
                             movie,
                             False,
                             format_crawl_failure_for_excel(crawl_reports),
+                            error_code='E4001',
                         )
                     )
                     continue
@@ -422,7 +426,7 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
 
                 inner_bar.set_description('彙整資料')
                 has_required_keys = info_summary(movie, all_info)
-                check_step(has_required_keys)
+                check_step(has_required_keys, code='E4001')
 
                 if Cfg().translator.engine:
                     inner_bar.set_description('翻譯資料')
@@ -431,7 +435,7 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
 
                 inner_bar.set_description('驗證輸出路徑')
                 generate_names(movie)
-                check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
+                check_step(movie.save_dir, '无法按命名规则生成目标文件夹', 'E2007')
                 if not os.path.exists(movie.save_dir):
                     os.makedirs(movie.save_dir)
 
@@ -440,7 +444,7 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
                     cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
                 else:
                     cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-                check_step(cover_dl, '下载封面图片失败')
+                check_step(cover_dl, '下载封面图片失败', 'E5001')
                 cover, pic_path = cover_dl
                 # 确保实际下载的封面的url与即将写入到movie.info中的一致
                 if cover != movie.info.cover:
@@ -510,9 +514,12 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None):
             except Exception as e:
                 # 單片任一步驟失敗（如封面下載失敗）時記錄並略過，避免中斷整批
                 reason = str(e).strip() or type(e).__name__
-                logger.error(f'整理失败，已跳过: {reason}')
-                logger.debug(reason, exc_info=True)
-                export_records.append(ScrapeExcelRecord(movie, False, reason))
+                fallback = ('E2007' if progress.current_step == '驗證輸出路徑'
+                            and isinstance(e, ValueError) else 'E9001')
+                info = classify_error(e, fallback=fallback)
+                log_error(logger, info, stage=progress.current_step,
+                          action='此項目失敗，繼續其他項目；請確認相關檔案狀態', exc=e)
+                export_records.append(ScrapeExcelRecord(movie, False, reason, error_code=info.code))
             finally:
                 if len(export_records) > previous_count:
                     progress.finish_item(export_records[-1].scrape_success)
@@ -620,6 +627,7 @@ def entry():
         Cfg()
     except ValidationError as e:
         # Pydantic error input may include credentials; do not print input values.
+        log_error(logger, ERRORS['E1001'], stage='載入設定', action='停止執行')
         for issue in e.errors(include_input=False, include_context=False, include_url=False):
             logger.error('設定欄位 %s：%s', '.'.join(map(str, issue['loc'])), issue['type'])
         sys.exit(1)
@@ -638,7 +646,9 @@ def entry():
     ensure_chromedriver()
     check_update(Cfg().other.check_update, Cfg().other.auto_update)
     root = get_scan_dir(Cfg().scanner.input_directory)
-    error_exit(root, '未选择要扫描的文件夹')
+    if not root:
+        log_error(logger, ERRORS['E1002'], stage='選擇目錄', action='停止執行')
+        sys.exit(1)
     # 导入抓取器，必须在chdir之前
     import_crawlers()
     os.chdir(root)
@@ -647,13 +657,20 @@ def entry():
     recognized = scan_movies(root)
     movie_count = len(recognized)
     recognize_fail = []
-    error_exit(movie_count, '未找到影片文件')
+    if not movie_count:
+        log_error(logger, ERRORS['E1003'], stage='掃描目錄', action='停止執行')
+        sys.exit(1)
     logger.info('掃描完成：共找到 %d 個項目', movie_count)
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
     scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress,
                                    console=console)
-    excel_path = write_scrape_excel(scrape_records)
+    try:
+        excel_path = write_scrape_excel(scrape_records)
+    except Exception as e:
+        log_error(logger, classify_error(e, fallback='E6001'), stage='輸出報表',
+                  action='報表未成功輸出；請確認檔案狀態', exc=e)
+        sys.exit(1)
     if excel_path:
         write_line()
         write_line(f'Excel 報表輸出路徑：{excel_path}')
