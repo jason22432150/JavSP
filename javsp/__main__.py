@@ -23,6 +23,7 @@ logger = logging.getLogger('main')
 
 from javsp.logging_setup import setup_file_logging, setup_console_logging
 from javsp.output.console import make_console, write_line
+from javsp.output.progress import BatchProgress, suppress_legacy_progress
 from javsp.output.options import parse_output_options
 from javsp.reporting import (
     CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
@@ -369,35 +370,40 @@ def process_poster(movie: Movie):
             fanart_cropped = add_label_to_poster(fanart_cropped, UNCENSORED_MARK_FILE, LabelPostion.BOTTOM_LEFT)
     fanart_cropped.save(movie.poster_file)
 
-def RunNormalMode(all_movies, *, show_progress=True):
+def RunNormalMode(all_movies, *, show_progress=True, console=None):
     """普通整理模式；回傳每部片的 Excel 紀錄列表（含刮削失敗列）。"""
-    def check_step(result, msg='步骤错误'):
+    def check_step(result, msg='處理步驟失敗'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
         if result:
             inner_bar.update()
         else:
             raise Exception(msg + '\n')
 
-    outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=not show_progress)
     total_step = 6
     if Cfg().translator.engine:
         total_step += 1
     if Cfg().summarizer.extra_fanarts.enabled:
         total_step += 1
 
+    if Cfg().summarizer.move_files:
+        total_step += 1
+    console = make_console() if console is None else console
+    progress = BatchProgress(console, len(all_movies), enabled=show_progress)
     export_records: List[ScrapeExcelRecord] = []
     crawl_session: List[Tuple[str, str, List[CrawlerAttemptReport]]] = []
+    progress.start()
     try:
-        for movie in outer_bar:
-            inner_bar = None
+        for movie in all_movies:
+            progress.begin_item(total_step)
+            inner_bar = progress
+            previous_count = len(export_records)
             try:
                 # 初始化本次循环要整理影片任务
                 filenames = [os.path.split(i)[1] for i in movie.files]
                 logger.info('正在整理: ' + ', '.join(filenames))
-                inner_bar = tqdm(total=total_step, desc='處理步驟', ascii=True, leave=False, disable=not show_progress)
                 # 依次执行各个步骤
-                inner_bar.set_description(f'启动并发任务')
-                all_info, crawl_reports = parallel_crawler(movie, inner_bar)
+                inner_bar.set_description('處理資料')
+                all_info, crawl_reports = parallel_crawler(movie)
                 label = movie.dvdid or (movie.cid if movie.cid else '?')
                 crawl_session.append((label, movie.data_src, crawl_reports))
                 msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
@@ -414,21 +420,22 @@ def RunNormalMode(all_movies, *, show_progress=True):
                     continue
                 inner_bar.update()
 
-                inner_bar.set_description('汇总数据')
+                inner_bar.set_description('彙整資料')
                 has_required_keys = info_summary(movie, all_info)
                 check_step(has_required_keys)
 
                 if Cfg().translator.engine:
-                    inner_bar.set_description('翻译影片信息')
+                    inner_bar.set_description('翻譯資料')
                     success = translate_movie_info(movie.info)
                     check_step(success)
 
+                inner_bar.set_description('驗證輸出路徑')
                 generate_names(movie)
                 check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
                 if not os.path.exists(movie.save_dir):
                     os.makedirs(movie.save_dir)
 
-                inner_bar.set_description('下载封面图片')
+                inner_bar.set_description('處理封面')
                 if Cfg().summarizer.cover.highres:
                     cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
                 else:
@@ -445,6 +452,7 @@ def RunNormalMode(all_movies, *, show_progress=True):
                     if movie.poster_file:
                         movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
+                inner_bar.set_description('處理圖片')
                 if movie.poster_file:
                     process_poster(movie)
 
@@ -452,13 +460,13 @@ def RunNormalMode(all_movies, *, show_progress=True):
 
                 if Cfg().summarizer.extra_fanarts.enabled:
                     scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                    inner_bar.set_description('下载剧照')
+                    inner_bar.set_description('處理附加圖片')
                     if movie.info.preview_pics:
                         extrafanartdir = movie.save_dir + '/extrafanart'
                         # 重跑整理時目錄可能已存在
                         os.makedirs(extrafanartdir, exist_ok=True)
                         for (id, pic_url) in enumerate(movie.info.preview_pics):
-                            inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
+                            inner_bar.set_description("處理附加圖片")
                             fanart_destination = f"{extrafanartdir}/{id}.png"
                             try:
                                 info = download(pic_url, fanart_destination)
@@ -485,11 +493,11 @@ def RunNormalMode(all_movies, *, show_progress=True):
                             time.sleep(scrape_interval)
                     check_step(True)
 
-                inner_bar.set_description('写入NFO')
+                inner_bar.set_description('寫入 NFO')
                 write_nfo(movie.info, movie.nfo_file)
                 check_step(True)
                 if Cfg().summarizer.move_files:
-                    inner_bar.set_description('移动影片文件')
+                    inner_bar.set_description('移動檔案')
                     movie.rename_files(Cfg().summarizer.path.hard_link)
                     check_step(True)
                     logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
@@ -506,10 +514,10 @@ def RunNormalMode(all_movies, *, show_progress=True):
                 logger.debug(reason, exc_info=True)
                 export_records.append(ScrapeExcelRecord(movie, False, reason))
             finally:
-                if inner_bar is not None:
-                    inner_bar.close()
+                if len(export_records) > previous_count:
+                    progress.finish_item(export_records[-1].scrape_success)
     finally:
-        outer_bar.close()
+        progress.stop()
         print_crawl_session_summary(crawl_session)
     return export_records
 
@@ -605,7 +613,8 @@ def entry():
     show_progress = console.is_terminal and options.output_mode != 'quiet'
     # 日誌固定於啟動目錄，避免 chdir 後改變位置。
     log_path = setup_file_logging()
-    setup_console_logging(console, options.output_mode, coordinate_progress=show_progress)
+    suppress_legacy_progress()
+    setup_console_logging(console, options.output_mode)
 
     try:
         Cfg()
@@ -642,7 +651,8 @@ def entry():
     logger.info('掃描完成：共找到 %d 個項目', movie_count)
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
-    scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress)
+    scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress,
+                                   console=console)
     excel_path = write_scrape_excel(scrape_records)
     if excel_path:
         write_line()

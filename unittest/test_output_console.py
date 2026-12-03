@@ -161,3 +161,62 @@ def test_main_import_keeps_builtin_print_in_fresh_process():
         'import javsp.print; assert builtins.print is original'],
         capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
+
+
+def test_batch_progress_counts_only_completed_items():
+    from javsp.output.progress import BatchProgress
+    stream = io.StringIO()
+    progress = BatchProgress(make_console(stream=stream, plain=True), 3)
+    progress.start()
+    try:
+        progress.begin_item(2)
+        progress.set_description('step')
+        progress.update()
+        progress.finish_item(True)
+        progress.begin_item(2)
+        progress.finish_item(False)
+        progress.begin_item(2)
+        progress.update()
+        assert (progress.completed, progress.succeeded, progress.failed) == (2, 1, 1)
+    finally:
+        progress.stop()
+    assert stream.getvalue() == ''
+
+
+def test_batch_progress_rejects_double_finish():
+    from javsp.output.progress import BatchProgress
+    progress = BatchProgress(make_console(stream=io.StringIO(), plain=True), 1)
+    progress.begin_item(1)
+    progress.finish_item(True)
+    with pytest.raises(RuntimeError):
+        progress.finish_item(True)
+    with pytest.raises(RuntimeError):
+        progress.begin_item(1)
+
+
+def test_batch_progress_uses_shared_console_and_literal_description():
+    from rich.console import Console
+    from javsp.output.progress import BatchProgress
+    stream = io.StringIO()
+    console = Console(file=stream, force_terminal=True, color_system=None, width=100)
+    progress = BatchProgress(console, 2)
+    progress.begin_item(3)
+    progress.set_description('[bold]測試[/bold]\x1b[2J')
+    with console.capture() as capture:
+        console.print(progress._display.get_renderable())
+    rendered = capture.get()
+    assert '整體進度' in rendered
+    assert '[bold]測試[/bold]' in rendered
+    assert '\\x1b[2J' in rendered
+
+
+def test_legacy_progress_sink_preserves_counters(monkeypatch):
+    from javsp.output import progress
+    from javsp.web.base import DownloadProgressBar
+    monkeypatch.setattr(progress, '_legacy_stream', None)
+    progress.suppress_legacy_progress()
+    with DownloadProgressBar(total=4, miniters=1, mininterval=0) as bar:
+        bar.update(2)
+        assert bar.n == 2
+        assert bar.format_dict['total'] == 4
+        assert bar.format_dict['elapsed'] >= 0

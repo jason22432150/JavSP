@@ -170,7 +170,7 @@ docker run --rm -v /path/to/videos:/video ghcr.io/Yuukiy/javsp:latest
 - `--output-mode normal`：預設，顯示一般資訊及重要事件。
 - `--output-mode verbose`：增加日誌來源模組名稱。
 - `--output-mode debug`：顯示 DEBUG 日誌及來源模組名稱；請勿直接公開含個人資料的日誌。
-- `--plain`：關閉顏色及主要動態進度條。
+- `--plain`：關閉顏色及動態進度條。
 - `--no-color`：關閉色彩（仍允許動態進度）。
 
 完整日誌仍保存在啟動目錄的 JavSP.log。

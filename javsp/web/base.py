@@ -109,6 +109,14 @@ class Request():
 
 
 class DownloadProgressBar(tqdm):
+    def __init__(self, *args, **kwargs):
+        # Presentation only: keep the existing progress counters and callbacks.
+        from javsp.output.progress import legacy_progress_stream
+        stream = legacy_progress_stream()
+        if stream is not None:
+            kwargs.setdefault('file', stream)
+        super().__init__(*args, **kwargs)
+
     def update_to(self, b=1, bsize=1, tsize=None):
         if tsize is not None:
             self.total = tsize
