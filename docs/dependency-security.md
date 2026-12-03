@@ -28,3 +28,7 @@ The first audit found 94 known vulnerabilities in 14 affected packages; 81 offli
 ## First candidate adopted
 
 Run 47009457200 passed all 81 offline tests and CLI smoke checks. Audit findings decreased from 94 to 81. The generated lockfile SHA-256 was verified before adoption: cffc21cf6d2302261690c676404d62de13dcdfd249342cda908c3deee1de3f28. Python 3.10 still requires Pillow 12.3.0, which accounts for 43 remaining findings. The second candidate tests a minimum Python 3.11, Pillow 13, cryptography 49, lxml 6 and pytest 9, with targeted transitive updates. The committed Python range remains unchanged until this candidate is reviewed. Daily CI first verifies the committed lock and then the temporary candidate; a failed candidate must not be adopted.
+
+## Second candidate adopted
+
+Run 47009859016 passed 81 offline tests for both committed and candidate dependencies. Audit findings fell from 94 initially to 8. The candidate lock SHA-256 was independently verified before adoption: bd910a6c7d84739594ad86284be623c64ab479276efe1759e7d6fe7d8213ec13. The committed Python minimum is now 3.11, and the recommended development version remains 3.12. Remaining findings: cryptography (1), lief (1), setuptools (3), soupsieve (3). The third candidate raises the Python patch floor to 3.11.5, upgrades cryptography and relaxes packaging/cx-freeze constraints to allow patched transitive dependencies. Packaging compatibility still needs a separate build check; do not infer a packaging pass from the offline tests.

@@ -11,7 +11,7 @@ readme = "README.md"
 name = "javsp"
 description = "汇总多站点数据的AV元数据刮削器"
 readme = "README.md"
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.11,<3.13"
 license = { text = "GPL-3.0-only" }
 authors = [{ name = "Yuukiy", email = "76897913+Yuukiy@users.noreply.github.com" }]
 dynamic = ["version"]
@@ -19,13 +19,13 @@ dependencies = [
   "cloudscraper==1.2.71",
   "colorama==0.4.4",
   "packaging>=24.0,<25.0",
-  "pillow>=12.3.0,<14",
+  "pillow>=13.0.0,<14",
   "pretty-errors==1.2.19",
   "requests>=2.33.0,<3",
   "tqdm>=4.66.3,<5",
-  "cryptography>=42.0.5,<43.0.0",
+  "cryptography>=49.0.0,<50",
   "pycryptodome>=3.20.0,<4.0.0",
-  "lxml[html-clean]>=5.2.1,<6.0.0",
+  "lxml[html-clean]>=6.1.0,<7",
   "confz>=2.0.1,<3.0.0",
   "pydantic-extra-types>=2.9.0,<3.0.0",
   "pendulum>=3.0.0,<4.0.0",
@@ -38,7 +38,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "pytest>=8.1.1,<9.0.0",
+  "pytest>=9.0.3,<10",
   "flake8>=7.0.0,<8.0.0",
   "cx-freeze>=7.2.2,<8.0.0",
   "types-lxml>=2024.4.14",

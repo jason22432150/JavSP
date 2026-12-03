@@ -1,14 +1,13 @@
-"""Prepare the second candidate in the temporary CI working tree."""
+"""Prepare the final targeted security candidate in the CI working tree."""
 from pathlib import Path
 
 path = Path('pyproject.toml')
 content = path.read_text(encoding='utf-8')
 changes = {
-    'requires-python = ">=3.10,<3.13"': 'requires-python = ">=3.11,<3.13"',
-    '"pillow>=12.3.0,<14"': '"pillow>=13.0.0,<14"',
-    '"cryptography>=42.0.5,<43.0.0"': '"cryptography>=49.0.0,<50"',
-    '"lxml[html-clean]>=5.2.1,<6.0.0"': '"lxml[html-clean]>=6.1.0,<7"',
-    '"pytest>=8.1.1,<9.0.0"': '"pytest>=9.0.3,<10"',
+    'requires-python = ">=3.11,<3.13"': 'requires-python = ">=3.11.5,<3.13"',
+    '"cryptography>=49.0.0,<50"': '"cryptography>=50.0.0,<51"',
+    '"cx-freeze>=7.2.2,<8.0.0"': '"cx-freeze>=8.0.0,<10"',
+    '"packaging>=24.0,<25.0"': '"packaging>=24.0,<27"',
 }
 for old, new in changes.items():
     if content.count(old) != 1:

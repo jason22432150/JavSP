@@ -68,12 +68,12 @@ jobs:
           --junitxml=test-results.xml
 
       # Candidate is resolved only after the committed lock passes its smoke and regression tests.
-      - name: Resolve second security upgrade candidate
+      - name: Resolve third security upgrade candidate
         if: github.ref == 'refs/heads/fix/stability-architecture' && matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           uv run --no-project --python 3.12 python tools/prepare_security_upgrade.py
-          uv lock --upgrade-package pillow --upgrade-package cryptography --upgrade-package lxml --upgrade-package pytest --upgrade-package certifi --upgrade-package idna --upgrade-package urllib3 --upgrade-package lxml-html-clean --upgrade-package soupsieve --upgrade-package filelock --upgrade-package setuptools --upgrade-package lief
+          uv lock --upgrade-package cryptography --upgrade-package cx-freeze --upgrade-package packaging --upgrade-package soupsieve --upgrade-package setuptools --upgrade-package lief
           cp pyproject.toml candidate-pyproject.toml
           cp uv.lock candidate-uv.lock
           uv lock --check

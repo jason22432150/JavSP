@@ -12,7 +12,7 @@
 
 ![License](https://img.shields.io/github/license/Yuukiy/JavSP)
 [![LICENSE](https://img.shields.io/badge/license-Anti%20996-blue.svg)](https://github.com/996icu/996.ICU/blob/master/LICENSE)
-![Python 3.10](https://img.shields.io/badge/python-3.10-green.svg)
+![Python 3.12](https://img.shields.io/badge/python-3.12-green.svg)
 [![Crawlers test](https://img.shields.io/github/actions/workflow/status/Yuukiy/JavSP/test-web-funcs.yml?label=crawlers%20test)](https://github.com/Yuukiy/JavSP/actions/workflows/test-web-funcs.yml)
 [![Latest release](https://img.shields.io/github/v/release/Yuukiy/JavSP)](https://github.com/Yuukiy/JavSP/releases/latest)
 [![996.icu](https://img.shields.io/badge/link-996.icu-red.svg)](https://996.icu)
@@ -86,7 +86,7 @@ uv run javsp -c config.yml
 
 | 項目 | 說明 |
 |------|------|
-| Python | 需 **3.10–3.12** |
+| Python | 需 **3.11–3.12**（建議 3.12） |
 | 代理 | 站點連不上時，在 `network.proxy_server` 設定 |
 | 舊版 `config.ini` | 用 [`tools/config_migration.py`](./tools/config_migration.py) 遷移到 `config.yml` |
 | WebUI | **不提供**；本專案為 CLI 工具 |
@@ -95,7 +95,7 @@ uv run javsp -c config.yml
 
 如果使用的时候遇到问题也欢迎给我反馈😊
 
-## 開發環境（uv + Python 3.10）
+## 開發環境（uv + Python 3.12）
 
 以下以 Windows / PowerShell 為例（建議在專案根目錄執行）。完成後即可依上方「基本使用流程」執行 `uv run javsp`。
 
@@ -105,9 +105,9 @@ uv run javsp -c config.yml
 # 1) 安裝/確認 uv
 uv --version
 
-# 2) 安裝並釘住 Python 3.10（會建立/更新 .python-version）
-uv python install 3.10
-uv python pin 3.10
+# 2) 安裝並釘住 Python 3.12（會建立/更新 .python-version）
+uv python install 3.12
+uv python pin 3.12
 
 # 3) 依照 uv.lock 建立/同步虛擬環境（.venv）
 uv sync
