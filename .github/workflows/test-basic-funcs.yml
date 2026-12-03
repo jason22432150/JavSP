@@ -41,17 +41,6 @@ jobs:
           enable-cache: true
           python-version: 3.12
 
-      # Temporary branch-only candidate resolution. Remove after review and lockfile adoption.
-      - name: Resolve security upgrade candidate
-        if: github.ref == 'refs/heads/fix/stability-architecture' && matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: |
-          uv run --no-project --python 3.12 python tools/prepare_security_upgrade.py
-          uv lock --upgrade-package requests --upgrade-package pillow --upgrade-package tqdm
-          cp pyproject.toml candidate-pyproject.toml
-          cp uv.lock candidate-uv.lock
-          uv lock --check
-
       - name: Verify lockfile is current
         run: uv lock --check
 
@@ -77,6 +66,21 @@ jobs:
           unittest/test_cli_support.py
           unittest/test_naming.py
           --junitxml=test-results.xml
+
+      # Candidate is resolved only after the committed lock passes its smoke and regression tests.
+      - name: Resolve second security upgrade candidate
+        if: github.ref == 'refs/heads/fix/stability-architecture' && matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          uv run --no-project --python 3.12 python tools/prepare_security_upgrade.py
+          uv lock --upgrade-package pillow --upgrade-package cryptography --upgrade-package lxml --upgrade-package pytest --upgrade-package certifi --upgrade-package idna --upgrade-package urllib3 --upgrade-package lxml-html-clean --upgrade-package soupsieve --upgrade-package filelock --upgrade-package setuptools --upgrade-package lief
+          cp pyproject.toml candidate-pyproject.toml
+          cp uv.lock candidate-uv.lock
+          uv lock --check
+          uv sync --frozen --extra dev
+          uv run --frozen python -c "import javsp.__main__"
+          uv run --frozen python -m javsp --help
+          uv run --frozen python -m pytest unittest/test_avid.py unittest/test_file.py unittest/test_func.py unittest/test_lib.py unittest/test_cookies.py unittest/test_excel_export.py unittest/test_datatype_rename_duplicate.py unittest/test_cli_support.py unittest/test_naming.py --junitxml=candidate-test-results.xml
 
       - name: Audit locked dependencies
         id: dependency_audit
@@ -129,5 +133,6 @@ jobs:
             dependency-audit.txt
             candidate-pyproject.toml
             candidate-uv.lock
+            candidate-test-results.xml
           if-no-files-found: ignore
           retention-days: 7
