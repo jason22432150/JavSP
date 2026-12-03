@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/feat/cli-output-experience') && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest"]') }}
     env:
       PYTHONIOENCODING: utf-8
     steps:
@@ -68,6 +68,10 @@ jobs:
           grep -q -- '--output-mode' cli-help.txt
           grep -q -- '--plain' cli-help.txt
           grep -q -- '--no-color' cli-help.txt
+          grep -q -- '--output-demo' cli-help.txt
+
+      - name: Verify synthetic CLI output
+        run: uv run --frozen python tools/check_output_demo.py
 
       - name: Run offline tests
         run: >-
@@ -87,7 +91,7 @@ jobs:
       - name: Audit locked dependencies
         id: dependency_audit
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
-        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.cross_platform }}
+        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.cross_platform && github.ref != 'refs/heads/feat/cli-output-experience' }}
         shell: bash
         timeout-minutes: 5
         run: |
@@ -103,24 +107,28 @@ jobs:
           echo "Dependency audit needs review. See dependency-audit.txt in the test artifacts." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build executable
-        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/feat/cli-output-experience'
         run: uv run --frozen python setup.py build_exe -b dist
 
       - name: Smoke test packaged executable (Linux/macOS)
-        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && runner.os != 'Windows'
+        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/feat/cli-output-experience') && runner.os != 'Windows'
         shell: bash
         run: cd dist && ./JavSP --help
 
       - name: Smoke test packaged executable (Windows)
-        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && runner.os == 'Windows'
+        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/feat/cli-output-experience') && runner.os == 'Windows'
         shell: pwsh
         run: |
           Set-Location dist
           & .\JavSP.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify packaged synthetic output
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/feat/cli-output-experience'
+        run: uv run --frozen python tools/check_output_demo.py --packaged
+
       - name: Upload executable
-        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/feat/cli-output-experience'
         uses: actions/upload-artifact@v4
         with:
           name: JavSP-${{ matrix.os }}-3.12
@@ -129,12 +137,13 @@ jobs:
           retention-days: 7
 
       - name: Optional Docker build and offline smoke test
-        if: inputs.docker_check && matrix.os == 'ubuntu-latest'
+        if: (inputs.docker_check || github.ref == 'refs/heads/feat/cli-output-experience') && matrix.os == 'ubuntu-latest'
         shell: bash
         timeout-minutes: 10
         run: |
           docker build -f docker/Dockerfile -t javsp-ci:local .
           docker run --rm --network none javsp-ci:local --help
+          uv run --frozen python tools/check_output_demo.py --docker
           docker run --rm --network none --entrypoint python javsp-ci:local -c "import sys, importlib.util; from pathlib import Path; assert sys.version_info[:2] == (3, 12); assert Path('/app/config.yml').is_file(); assert not Path('/app/.git').exists(); assert not Path('/app/cookies').exists(); assert importlib.util.find_spec('pytest') is None; print('Runtime layout verified')"
 
       - name: Upload test reports

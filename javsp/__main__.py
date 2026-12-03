@@ -623,9 +623,13 @@ def entry():
     reconfigure = getattr(sys.stdout, 'reconfigure', None)
     if callable(reconfigure):
         reconfigure(encoding='utf-8')
-    pretty_errors.configure(display_link=True)
-
     options = parse_output_options()
+    if options.output_demo:
+        from javsp.output.demo import render_demo
+        render_demo(make_console(plain=options.plain, no_color=options.no_color),
+                    options.output_mode)
+        return
+    pretty_errors.configure(display_link=True)
     # Preserve plain output for redirected streams and legacy colorama messages.
     colorama.init(autoreset=True, strip=True if options.plain or options.no_color
                   or 'NO_COLOR' in os.environ else None)

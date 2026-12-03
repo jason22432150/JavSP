@@ -423,3 +423,15 @@ def test_direct_output_redacts_known_credentials(capsys):
     from javsp.output.console import write_line
     write_line('token=sample-direct-secret')
     assert 'sample-direct-secret' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('mode', ['quiet', 'normal', 'verbose', 'debug'])
+def test_output_demo_is_synthetic_and_respects_mode(mode):
+    from javsp.output.demo import render_demo
+    stream = io.StringIO()
+    render_demo(make_console(stream=stream, plain=True), mode)
+    output = stream.getvalue()
+    assert 'E2001' in output and '成功：1' in output and '失敗：1' in output
+    assert ('INFO' in output) == (mode != 'quiet')
+    assert ('DEBUG' in output) == (mode == 'debug')
+    assert '\x1b' not in output
