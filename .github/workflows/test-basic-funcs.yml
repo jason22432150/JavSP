@@ -49,6 +49,22 @@ jobs:
         if: runner.os == 'Linux'
         run: bash -n .envrc
 
+      # Temporary dependency resolution for P09; adopt only after validation.
+      - name: Resolve Rich dependency candidate
+        if: github.ref == 'refs/heads/feat/cli-output-experience' && matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('pyproject.toml')
+          content = path.read_text(encoding='utf-8')
+          old = '  "colorama==0.4.4",'
+          assert content.count(old) == 1
+          path.write_text(content.replace(old, old + '\n  "rich>=14,<16",'), encoding='utf-8')
+          PY
+          uv lock
+          cp uv.lock candidate-uv.lock
+
       - name: Verify lockfile is current
         run: uv lock --check
 
@@ -72,6 +88,7 @@ jobs:
           unittest/test_excel_export.py
           unittest/test_datatype_rename_duplicate.py
           unittest/test_cli_support.py
+          unittest/test_output_console.py
           unittest/test_naming.py
           --junitxml=test-results.xml
 
@@ -128,6 +145,23 @@ jobs:
           docker run --rm --network none javsp-ci:local --help
           docker run --rm --network none --entrypoint python javsp-ci:local -c "import sys, importlib.util; from pathlib import Path; assert sys.version_info[:2] == (3, 12); assert Path('/app/config.yml').is_file(); assert not Path('/app/.git').exists(); assert not Path('/app/cookies').exists(); assert importlib.util.find_spec('pytest') is None; print('Runtime layout verified')"
 
+      - name: Record dependency candidate
+        if: ${{ !cancelled() && hashFiles('candidate-uv.lock') != '' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, tomllib
+          from pathlib import Path
+          raw = Path('candidate-uv.lock').read_bytes()
+          for package in tomllib.loads(raw.decode('utf-8')).get('package', []):
+              if package.get('source') not in ({'registry': 'https://pypi.org/simple'}, {'editable': '.'}, {'virtual': '.'}):
+                  raise SystemExit('Unexpected source')
+          print('CANDIDATE_LOCK_SHA256 ' + hashlib.sha256(raw).hexdigest())
+          print('CANDIDATE_LOCK_BYTES ' + str(len(raw)))
+          for index, line in enumerate(raw.decode('utf-8').splitlines(keepends=True)):
+              print(f'CANDIDATE_LOCK_LINE {index} ' + json.dumps(line))
+          PY
+
       - name: Upload test reports
         uses: actions/upload-artifact@v4
         if: ${{ always() }}
@@ -137,6 +171,7 @@ jobs:
             test-results.xml
             JavSP.log
             dependency-audit.txt
+            candidate-uv.lock
           if-no-files-found: ignore
           retention-days: 7
 
