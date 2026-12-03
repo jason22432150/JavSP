@@ -25,3 +25,7 @@ dist/
 coverage.xml
 test-results.xml
 dependency-audit.txt
+
+# Local session reports and rotated logs
+reports/
+**/*.log.[0-9]*

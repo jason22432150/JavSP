@@ -142,3 +142,7 @@ cookies/
 chromedriver/
 
 .env
+
+# Local session reports and rotated logs
+reports/
+*.log.[0-9]*

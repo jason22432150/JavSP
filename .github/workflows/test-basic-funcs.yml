@@ -61,6 +61,18 @@ jobs:
       - name: Smoke test CLI help
         run: uv run --frozen python -m javsp --help
 
+      - name: Verify CLI output options
+        shell: bash
+        run: |
+          uv run --frozen python -m javsp --help > cli-help.txt
+          grep -q -- '--output-mode' cli-help.txt
+          grep -q -- '--plain' cli-help.txt
+          grep -q -- '--no-color' cli-help.txt
+          grep -q -- '--output-demo' cli-help.txt
+
+      - name: Verify synthetic CLI output
+        run: uv run --frozen python tools/check_output_demo.py
+
       - name: Run offline tests
         run: >-
           uv run --frozen python -m pytest
@@ -72,6 +84,7 @@ jobs:
           unittest/test_excel_export.py
           unittest/test_datatype_rename_duplicate.py
           unittest/test_cli_support.py
+          unittest/test_output_console.py
           unittest/test_naming.py
           --junitxml=test-results.xml
 
@@ -110,6 +123,10 @@ jobs:
           & .\JavSP.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify packaged synthetic output
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
+        run: uv run --frozen python tools/check_output_demo.py --packaged
+
       - name: Upload executable
         if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
@@ -126,6 +143,7 @@ jobs:
         run: |
           docker build -f docker/Dockerfile -t javsp-ci:local .
           docker run --rm --network none javsp-ci:local --help
+          uv run --frozen python tools/check_output_demo.py --docker
           docker run --rm --network none --entrypoint python javsp-ci:local -c "import sys, importlib.util; from pathlib import Path; assert sys.version_info[:2] == (3, 12); assert Path('/app/config.yml').is_file(); assert not Path('/app/.git').exists(); assert not Path('/app/cookies').exists(); assert importlib.util.find_spec('pytest') is None; print('Runtime layout verified')"
 
       - name: Upload test reports
@@ -135,7 +153,6 @@ jobs:
           name: basic-tests-${{ matrix.os }}-3.12
           path: |
             test-results.xml
-            JavSP.log
             dependency-audit.txt
           if-no-files-found: ignore
           retention-days: 7

@@ -8,6 +8,7 @@ from pydantic_core import Url
 from pathlib import Path
 
 from javsp.lib import resource_path
+from javsp.output.options import add_output_arguments
 
 class Scanner(BaseConfig):
     ignored_id_pattern: List[str]
@@ -259,6 +260,7 @@ class Other(BaseConfig):
 def get_config_source():
     parser = ArgumentParser(prog='JavSP', description='汇总多站点数据的AV元数据刮削器', formatter_class=RawTextHelpFormatter)
     parser.add_argument('-c', '--config', help='使用指定的配置文件')
+    add_output_arguments(parser)
     args, _ = parser.parse_known_args()
     sources = []
     if args.config is None:

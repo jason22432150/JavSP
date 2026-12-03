@@ -163,3 +163,20 @@ docker run --rm -v /path/to/videos:/video ghcr.io/Yuukiy/javsp:latest
 ---
 
 ![Star History Chart](https://api.star-history.com/svg?repos=Yuukiy/JavSP&type=Date)
+
+## 終端機輸出模式
+
+- `--output-mode quiet`：降低終端機日誌層級，只顯示警告、錯誤及既有提示與摘要。
+- `--output-mode normal`：預設，顯示一般資訊及重要事件。
+- `--output-mode verbose`：增加日誌來源模組名稱。
+- `--output-mode debug`：顯示 DEBUG 日誌及來源模組名稱；請勿直接公開含個人資料的日誌。
+- `--plain`：關閉顏色及動態進度條。
+- `--no-color`：關閉色彩（仍允許動態進度）。
+
+完整日誌仍保存在啟動目錄的 JavSP.log。
+
+每次進入批次處理後，結束時顯示成功、失敗、未完成數及耗時，並在啟動目錄的 reports/ 建立獨立執行目錄，包含 summary.txt、errors.txt 和 session.json。新報告只記錄項目序號、狀態及錯誤代碼，不複製原始例外或檔案名稱；既有 Excel 報表不變。報告暫無自動清理功能。
+
+JavSP.log 每 10 MiB 輪替，保留 5 份歷史日誌（單一過長訊息可能超出門檻）。終端機及檔案日誌會盡力遮蔽常見憑證格式、Cookie、授權標頭及 URL 查詢參數，但無法保證遮蔽所有敏感資訊，也不會清除既有歷史紀錄。分享日誌前仍需人工檢查。請避免多個程序同時寫入同一份日誌。
+
+使用 `--output-demo --plain` 可以預覽虛構的日誌、錯誤及摘要，不執行實際工作、不建立執行報告或日誌。適合測試不同終端機的文字呈現。

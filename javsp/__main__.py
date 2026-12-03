@@ -15,16 +15,21 @@ from typing import Dict, List, Tuple
 
 import colorama
 import pretty_errors
-from colorama import Fore, Style
 from tqdm import tqdm
 
 from javsp.cropper import Cropper, get_cropper
 
 logger = logging.getLogger('main')
 
-from javsp.logging_setup import setup_file_logging
+from javsp.logging_setup import setup_file_logging, setup_console_logging
+from javsp.output.console import make_console, write_line
+from javsp.output.progress import BatchProgress, suppress_legacy_progress
+from javsp.output.errors import ERRORS, StepFailure, classify_error, log_error
+from javsp.output.summary import build_summary, render_summary, write_session_reports
+from pathlib import Path
+from javsp.output.options import parse_output_options
 from javsp.reporting import (
-    CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
+    CrawlerAttemptReport, format_crawl_failure_for_excel,
 )
 
 
@@ -315,9 +320,10 @@ def reviewMovieID(all_movies, root):
     logger.info('进入手动模式检查番号: ')
     for i, movie in enumerate(all_movies, start=1):
         id = repr(movie)[7:-2]
-        print(f'[{i}/{count}]\t{Fore.LIGHTMAGENTA_EX}{id}{Style.RESET_ALL}, 对应文件:')
+        write_line(f'[{i}/{count}] {id}，對應檔案：')
         relpaths = [os.path.relpath(i, root) for i in movie.files]
-        print('\n'.join(['  '+i for i in relpaths]))
+        for path in relpaths:
+            write_line('  ' + path)
         s = prompt("回车确认当前番号，或直接输入更正后的番号（如'ABC-123'或'cid:sqte00300'）", "更正后的番号")
         if not s:
             logger.info(f"已确认影片番号: {','.join(relpaths)}: {id}")
@@ -339,7 +345,7 @@ def reviewMovieID(all_movies, root):
             all_movies[i-1] = new_movie
             new_id = repr(new_movie)[7:-2]
             logger.info(f"已更正影片番号: {','.join(relpaths)}: {id} -> {new_id}")
-        print()
+        write_line()
 
 
 SUBTITLE_MARK_FILE = Image.open(os.path.abspath(resource_path('image/sub_mark.png')))
@@ -367,71 +373,79 @@ def process_poster(movie: Movie):
             fanart_cropped = add_label_to_poster(fanart_cropped, UNCENSORED_MARK_FILE, LabelPostion.BOTTOM_LEFT)
     fanart_cropped.save(movie.poster_file)
 
-def RunNormalMode(all_movies):
+def RunNormalMode(all_movies, *, show_progress=True, console=None, report_root=None):
     """普通整理模式；回傳每部片的 Excel 紀錄列表（含刮削失敗列）。"""
-    def check_step(result, msg='步骤错误'):
+    def check_step(result, msg='處理步驟失敗', code='E4002'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
         if result:
             inner_bar.update()
         else:
-            raise Exception(msg + '\n')
+            raise StepFailure(code, msg + '\n')
 
-    outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False)
     total_step = 6
     if Cfg().translator.engine:
         total_step += 1
     if Cfg().summarizer.extra_fanarts.enabled:
         total_step += 1
 
+    if Cfg().summarizer.move_files:
+        total_step += 1
+    console = make_console() if console is None else console
+    progress = BatchProgress(console, len(all_movies), enabled=show_progress)
     export_records: List[ScrapeExcelRecord] = []
-    crawl_session: List[Tuple[str, str, List[CrawlerAttemptReport]]] = []
+    started = time.monotonic()
+    finished = False
+    progress.start()
     try:
-        for movie in outer_bar:
-            inner_bar = None
+        for movie in all_movies:
+            progress.begin_item(total_step)
+            inner_bar = progress
+            previous_count = len(export_records)
             try:
                 # 初始化本次循环要整理影片任务
                 filenames = [os.path.split(i)[1] for i in movie.files]
                 logger.info('正在整理: ' + ', '.join(filenames))
-                inner_bar = tqdm(total=total_step, desc='步骤', ascii=True, leave=False)
                 # 依次执行各个步骤
-                inner_bar.set_description(f'启动并发任务')
-                all_info, crawl_reports = parallel_crawler(movie, inner_bar)
-                label = movie.dvdid or (movie.cid if movie.cid else '?')
-                crawl_session.append((label, movie.data_src, crawl_reports))
+                inner_bar.set_description('處理資料')
+                all_info, crawl_reports = parallel_crawler(movie)
                 msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
                 # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
                 if not all_info:
-                    logger.error(msg.strip())
+                    log_error(logger, ERRORS['E4001'], stage=progress.current_step,
+                              action='此項目失敗，繼續其他項目')
+                    logger.debug('%s', msg.strip())
                     export_records.append(
                         ScrapeExcelRecord(
                             movie,
                             False,
                             format_crawl_failure_for_excel(crawl_reports),
+                            error_code='E4001',
                         )
                     )
                     continue
                 inner_bar.update()
 
-                inner_bar.set_description('汇总数据')
+                inner_bar.set_description('彙整資料')
                 has_required_keys = info_summary(movie, all_info)
-                check_step(has_required_keys)
+                check_step(has_required_keys, code='E4001')
 
                 if Cfg().translator.engine:
-                    inner_bar.set_description('翻译影片信息')
+                    inner_bar.set_description('翻譯資料')
                     success = translate_movie_info(movie.info)
                     check_step(success)
 
+                inner_bar.set_description('驗證輸出路徑')
                 generate_names(movie)
-                check_step(movie.save_dir, '无法按命名规则生成目标文件夹')
+                check_step(movie.save_dir, '无法按命名规则生成目标文件夹', 'E2007')
                 if not os.path.exists(movie.save_dir):
                     os.makedirs(movie.save_dir)
 
-                inner_bar.set_description('下载封面图片')
+                inner_bar.set_description('處理封面')
                 if Cfg().summarizer.cover.highres:
                     cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
                 else:
                     cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-                check_step(cover_dl, '下载封面图片失败')
+                check_step(cover_dl, '下载封面图片失败', 'E5001')
                 cover, pic_path = cover_dl
                 # 确保实际下载的封面的url与即将写入到movie.info中的一致
                 if cover != movie.info.cover:
@@ -443,6 +457,7 @@ def RunNormalMode(all_movies):
                     if movie.poster_file:
                         movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
 
+                inner_bar.set_description('處理圖片')
                 if movie.poster_file:
                     process_poster(movie)
 
@@ -450,13 +465,13 @@ def RunNormalMode(all_movies):
 
                 if Cfg().summarizer.extra_fanarts.enabled:
                     scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                    inner_bar.set_description('下载剧照')
+                    inner_bar.set_description('處理附加圖片')
                     if movie.info.preview_pics:
                         extrafanartdir = movie.save_dir + '/extrafanart'
                         # 重跑整理時目錄可能已存在
                         os.makedirs(extrafanartdir, exist_ok=True)
                         for (id, pic_url) in enumerate(movie.info.preview_pics):
-                            inner_bar.set_description(f"Downloading extrafanart {id} from url: {pic_url}")
+                            inner_bar.set_description("處理附加圖片")
                             fanart_destination = f"{extrafanartdir}/{id}.png"
                             try:
                                 info = download(pic_url, fanart_destination)
@@ -483,11 +498,11 @@ def RunNormalMode(all_movies):
                             time.sleep(scrape_interval)
                     check_step(True)
 
-                inner_bar.set_description('写入NFO')
+                inner_bar.set_description('寫入 NFO')
                 write_nfo(movie.info, movie.nfo_file)
                 check_step(True)
                 if Cfg().summarizer.move_files:
-                    inner_bar.set_description('移动影片文件')
+                    inner_bar.set_description('移動檔案')
                     movie.rename_files(Cfg().summarizer.path.hard_link)
                     check_step(True)
                     logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
@@ -500,14 +515,30 @@ def RunNormalMode(all_movies):
             except Exception as e:
                 # 單片任一步驟失敗（如封面下載失敗）時記錄並略過，避免中斷整批
                 reason = str(e).strip() or type(e).__name__
-                logger.error(f'整理失败，已跳过: {reason}')
-                logger.debug(reason, exc_info=True)
-                export_records.append(ScrapeExcelRecord(movie, False, reason))
+                fallback = ('E2007' if progress.current_step == '驗證輸出路徑'
+                            and isinstance(e, ValueError) else 'E9001')
+                info = classify_error(e, fallback=fallback)
+                log_error(logger, info, stage=progress.current_step,
+                          action='此項目失敗，繼續其他項目；請確認相關檔案狀態', exc=e)
+                export_records.append(ScrapeExcelRecord(movie, False, reason, error_code=info.code))
             finally:
-                if inner_bar is not None:
-                    inner_bar.close()
+                if len(export_records) > previous_count:
+                    progress.finish_item(export_records[-1].scrape_success)
+        finished = True
     finally:
-        print_crawl_session_summary(crawl_session)
+        progress.stop()
+        summary = build_summary(len(all_movies), export_records, time.monotonic() - started,
+                                interrupted=not finished)
+        render_summary(console, summary)
+        if report_root is not None:
+            try:
+                directory = write_session_reports(report_root, summary)
+                logger.debug('執行報告：%s', directory)
+                console.print('完整日誌：JavSP.log')
+                write_line(f'執行報告：{directory}')
+            except OSError as exc:
+                log_error(logger, classify_error(exc, fallback='E6001'), stage='輸出執行報告',
+                          action='未完成報告輸出；既有處理結果不變', exc=exc)
     return export_records
 
 
@@ -589,31 +620,41 @@ def error_exit(success, err_info):
 
 def entry():
     # Console changes belong to CLI execution, not module import.
-    reconfigure = getattr(sys.stdout, 'reconfigure', None)
-    if callable(reconfigure):
-        reconfigure(encoding='utf-8')
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if callable(reconfigure):
+            reconfigure(encoding='utf-8', errors='backslashreplace')
+    options = parse_output_options()
+    if options.output_demo:
+        from javsp.output.demo import render_demo
+        render_demo(make_console(plain=options.plain, no_color=options.no_color),
+                    options.output_mode)
+        return
     pretty_errors.configure(display_link=True)
-    from javsp.print import TqdmOut
+    # Preserve plain output for redirected streams and legacy colorama messages.
+    colorama.init(autoreset=True, strip=True if options.plain or options.no_color
+                  or 'NO_COLOR' in os.environ else None)
+    console = make_console(plain=options.plain, no_color=options.no_color)
+    show_progress = console.is_terminal and options.output_mode != 'quiet'
+    # 日誌固定於啟動目錄，避免 chdir 後改變位置。
+    log_path = setup_file_logging()
+    suppress_legacy_progress()
+    setup_console_logging(console, options.output_mode)
 
     try:
         Cfg()
     except ValidationError as e:
-        print(e.errors())
-        exit(1)
-
-    # 在 chdir 到掃描目錄前建立日誌檔，落在啟動時的 cwd
-    log_path = setup_file_logging()
-    for handler in logging.getLogger().handlers:
-        if type(handler) == logging.StreamHandler:
-            handler.stream = TqdmOut
+        # Pydantic error input may include credentials; do not print input values.
+        log_error(logger, ERRORS['E1001'], stage='載入設定', action='停止執行')
+        for issue in e.errors(include_input=False, include_context=False, include_url=False):
+            logger.error('設定欄位 %s：%s', '.'.join(map(str, issue['loc'])), issue['type'])
+        sys.exit(1)
 
     global actressAliasMap
     if Cfg().crawler.normalize_actress_name:
         actressAliasFilePath = resource_path("data/actress_alias.json")
         with open(actressAliasFilePath, "r", encoding="utf-8") as file:
             actressAliasMap = json.load(file)
-
-    colorama.init(autoreset=True)
 
     # 检查更新
     version_info = 'JavSP ' + getattr(sys, 'javsp_version', '未知版本/从代码运行')
@@ -623,27 +664,35 @@ def entry():
     ensure_chromedriver()
     check_update(Cfg().other.check_update, Cfg().other.auto_update)
     root = get_scan_dir(Cfg().scanner.input_directory)
-    error_exit(root, '未选择要扫描的文件夹')
+    if not root:
+        log_error(logger, ERRORS['E1002'], stage='選擇目錄', action='停止執行')
+        sys.exit(1)
     # 导入抓取器，必须在chdir之前
     import_crawlers()
     os.chdir(root)
 
-    print(f'扫描影片文件...')
+    logger.info('開始掃描目錄')
     recognized = scan_movies(root)
     movie_count = len(recognized)
     recognize_fail = []
-    error_exit(movie_count, '未找到影片文件')
-    logger.info(f'扫描影片文件：共找到 {movie_count} 部影片')
+    if not movie_count:
+        log_error(logger, ERRORS['E1003'], stage='掃描目錄', action='停止執行')
+        sys.exit(1)
+    logger.info('掃描完成：共找到 %d 個項目', movie_count)
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
-    scrape_records = RunNormalMode(recognized + recognize_fail)
-    excel_path = write_scrape_excel(scrape_records)
+    scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress,
+                                   console=console, report_root=Path(log_path).parent / 'reports')
+    try:
+        excel_path = write_scrape_excel(scrape_records)
+    except Exception as e:
+        log_error(logger, classify_error(e, fallback='E6001'), stage='輸出報表',
+                  action='報表未成功輸出；請確認檔案狀態', exc=e)
+        sys.exit(1)
     if excel_path:
-        print()
-        print('=' * 72)
-        print(f'Excel 報表輸出路徑: {excel_path}')
-        print('=' * 72)
-        print()
+        write_line()
+        write_line(f'Excel 報表輸出路徑：{excel_path}')
+        write_line()
 
     sys.exit(0)
 

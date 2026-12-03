@@ -1,6 +1,16 @@
 """File logging configuration, independent of CLI initialization."""
 import logging
 import os
+from logging.handlers import RotatingFileHandler
+
+from javsp.output.sanitize import RedactingFormatter, SafeHandlerErrors
+
+LOG_MAX_BYTES = 10 * 1024 * 1024
+LOG_BACKUP_COUNT = 5
+
+
+class SafeRotatingFileHandler(SafeHandlerErrors, RotatingFileHandler):
+    pass
 
 
 # selenium 的 DEBUG log 會原文印出 send_keys 內容（含帳號密碼），不可隨 root 一起降到 DEBUG
@@ -29,13 +39,31 @@ def setup_file_logging(log_name: str = 'JavSP.log') -> str:
 
     if not root.handlers:
         logging.basicConfig(level=logging.INFO)
+        for handler in root.handlers:
+            handler.setFormatter(RedactingFormatter('%(levelname)s:%(name)s:%(message)s'))
 
-    file_handler = logging.FileHandler(log_path, encoding='utf-8')
+    file_handler = SafeRotatingFileHandler(log_path, maxBytes=LOG_MAX_BYTES,
+                                           backupCount=LOG_BACKUP_COUNT,
+                                           encoding='utf-8', errors='backslashreplace')
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(
-        logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+        RedactingFormatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
     )
     root.addHandler(file_handler)
     if root.level > logging.DEBUG or root.level == logging.NOTSET:
         root.setLevel(logging.DEBUG)
     return log_path
+
+
+def setup_console_logging(console, mode='normal', *, coordinate_progress=False):
+    """Replace the default terminal handler only; preserve file logging."""
+    from javsp.output.console import ConsoleHandler
+
+    root = logging.getLogger()
+    for handler in root.handlers[:]:
+        if type(handler) is logging.StreamHandler or isinstance(handler, ConsoleHandler):
+            root.removeHandler(handler)
+            handler.close()
+    handler = ConsoleHandler(console, mode, coordinate_progress=coordinate_progress)
+    root.addHandler(handler)
+    return handler

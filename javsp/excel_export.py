@@ -22,6 +22,7 @@ class ScrapeExcelRecord:
     movie: Movie
     scrape_success: bool
     fail_reason: str = ''
+    error_code: str = ''  # Internal summary metadata; existing Excel columns unchanged.
 
 
 # 內部欄位鍵 → （表頭顯示名, 寫入順序）
