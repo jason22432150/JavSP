@@ -9,24 +9,16 @@ import shutil
 import zipfile
 import logging
 import subprocess
-import platform
 from datetime import datetime
 from packaging import version
 from colorama import Style
-from pathlib import Path
 import importlib.metadata as meta
 
-# 判断系统是否可以使用tk
-USE_GUI = True
-try:
-    from tkinter import filedialog, Tk
-except ImportError:
-    USE_GUI = False
 
 from javsp.web.base import *
 from javsp.lib import re_escape, resource_path
 
-from javsp.prompt import prompt
+from javsp.scan_paths import get_scan_dir, select_folder
 
 __all__ = ['select_folder', 'get_scan_dir', 'remove_trail_actor_in_title',
            'shutdown', 'CLEAR_LINE', 'check_update', 'split_by_punc']
@@ -34,37 +26,6 @@ __all__ = ['select_folder', 'get_scan_dir', 'remove_trail_actor_in_title',
 
 CLEAR_LINE = '\r\x1b[K'
 logger = logging.getLogger(__name__)
-
-
-def select_folder(default_dir=''):
-    """使用文件对话框提示用户选择一个文件夹"""
-    if not USE_GUI:
-        logger.error("无法打开窗口，请通过命令行的方式输入扫描路径")
-        exit(1)
-    window = Tk()
-    window.withdraw()
-    window.iconbitmap(resource_path('image/JavSP.ico'))
-    path = filedialog.askdirectory(initialdir=default_dir)
-    if path != '':
-        return os.path.normpath(path)
-
-
-def get_scan_dir(cfg_scan_dir: Path | None) -> str | None:
-    """综合命令参数、配置文件等信息，返回要扫描影片的文件夹"""
-    # 目前config模块负责处理来自命令行和来自文件的配置，cfg_scan_dir已经是综合了这两处后得到的结果
-    if cfg_scan_dir:
-        if cfg_scan_dir.exists():
-            return str(cfg_scan_dir)
-        else:
-            logger.error(f"配置的待整理文件夹无效：'{cfg_scan_dir}'")
-    else:
-        if platform.system().lower() == 'windows':
-            print('请选择要整理的文件夹：', end='')
-            root = select_folder()
-        else:
-            root = prompt('请选择要整理的文件夹路径，必须是绝对路径: ', "要整理的文件夹")
-        print(root)
-        return root
 
 
 def remove_trail_actor_in_title(title:str, actors:list) -> str:

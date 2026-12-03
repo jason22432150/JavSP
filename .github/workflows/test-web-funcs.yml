@@ -3,13 +3,11 @@
 
 name: "Unit Test: web-based functions"
 
+permissions:
+  contents: read
+
 on:
-  push:
-    branches:
-    - main
-  pull_request:
-    branches:
-    - main
+  # External network integration tests are independent of offline PR checks.
   schedule:
   # Web crawlers might be outdated because of website updating, so run periodically to follow the changes
   - cron: '9 9 * * 3,6,0'
@@ -19,37 +17,33 @@ on:
 jobs:
   test-web-crawlers:
 
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       PYTHONIOENCODING: "utf-8"
-      PYTEST_ADDOPTS: "-rA --color=yes --tb=long --showlocals"
+      PYTEST_ADDOPTS: "-rA --color=yes --tb=short"
 
     steps:
     - uses: actions/checkout@v4
       with:
         submodules: 'true'
+        persist-credentials: false
 
     - name: Install uv
       uses: astral-sh/setup-uv@v6
       with:
         enable-cache: true
-        python-version: '3.10'
+        python-version: '3.12'
 
     - name: Install dependencies
+      id: install_dependencies
       run: uv sync --frozen --extra dev
-
-    - name: Switch code page
-      run: |
-        chcp 65001
-
-    - name: Public IP
-      id: ip
-      uses: haythem/public-ip@v1.3
 
     - name: Test proxyfree.py
       run: uv run --frozen pytest unittest/test_proxyfree.py
 
     - name: Test web crawlers
+      if: ${{ !cancelled() && steps.install_dependencies.outcome == 'success' }}
       run: uv run --frozen pytest unittest/test_crawlers.py -r xf
 
     - name: Upload log as artifact

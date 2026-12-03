@@ -1,66 +1,149 @@
-# This workflow will install Python dependencies, run tests and lint with a single version of Python
-# For more information see: https://help.github.com/actions/language-and-framework-guides/using-python-with-github-actions
-
 name: "Unit Test: basic functions"
 
 on:
   push:
-    branches:
-    - main
-  pull_request:
-    branches:
-    - main
-  # Allows you to run this workflow manually from the Actions tab
+    branches: ['**']
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      cross_platform:
+        description: 'Validate Windows, macOS, and Linux executable packaging'
+        type: boolean
+        default: false
+      docker_check:
+        description: 'Build and test a local Docker image (no registry push)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basic-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-basic-funcs:
-
-    name: Test basic funcs on ${{ matrix.os }}
+    name: Basic tests (${{ matrix.os }}, Python 3.12)
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest]
-
+        os: ${{ fromJSON((inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest"]') }}
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
-    - uses: actions/checkout@v4
-      with:
-        submodules: 'true'
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-    - name: Install uv
-      uses: astral-sh/setup-uv@v6
-      with:
-        enable-cache: true
-        python-version: '3.10'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: 3.12
 
-    - name: Install dependencies
-      run: uv sync --frozen --extra dev
+      - name: Check direnv shell syntax
+        if: runner.os == 'Linux'
+        run: bash -n .envrc
 
-    - name: Test avid.py
-      run: uv run --frozen pytest unittest/test_avid.py
+      - name: Verify lockfile is current
+        run: uv lock --check
 
-    - name: Test file.py
-      run: uv run --frozen pytest unittest/test_file.py
+      - name: Install locked dependencies
+        run: uv sync --frozen --extra dev
 
-    - name: Test func.py
-      run: uv run --frozen pytest unittest/test_func.py
+      - name: Smoke test CLI import
+        run: uv run --frozen python -c "import javsp.__main__"
 
-    - name: Test lib.py
-      run: uv run --frozen pytest unittest/test_lib.py
+      - name: Smoke test CLI help
+        run: uv run --frozen python -m javsp --help
 
-    - name: Test cookies.py
-      run: uv run --frozen pytest unittest/test_cookies.py
+      - name: Run offline tests
+        run: >-
+          uv run --frozen python -m pytest
+          unittest/test_avid.py
+          unittest/test_file.py
+          unittest/test_func.py
+          unittest/test_lib.py
+          unittest/test_cookies.py
+          unittest/test_excel_export.py
+          unittest/test_datatype_rename_duplicate.py
+          unittest/test_cli_support.py
+          unittest/test_naming.py
+          --junitxml=test-results.xml
 
-    - name: Test excel_export.py
-      run: uv run --frozen pytest unittest/test_excel_export.py
+      - name: Audit locked dependencies
+        id: dependency_audit
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.cross_platform }}
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          uv --version
+          uv audit --frozen --color never 2>&1 | tee dependency-audit.txt
 
-    - name: Test datatype rename duplicate
-      run: uv run --frozen pytest unittest/test_datatype_rename_duplicate.py
+      - name: Flag dependency audit findings or errors
+        if: ${{ always() && steps.dependency_audit.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo "::warning::Dependency audit reported findings or failed to execute. Review dependency-audit.txt before releasing."
+          echo "Dependency audit needs review. See dependency-audit.txt in the test artifacts." >> "$GITHUB_STEP_SUMMARY"
 
-    - name: Upload log as artifact
-      uses: actions/upload-artifact@v4
-      if: ${{ always() }}
-      with:
-        name: JavSP-basic-funcs-${{ matrix.os }}.log
-        path: JavSP.log
-        if-no-files-found: ignore
+      - name: Build executable
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
+        run: uv run --frozen python setup.py build_exe -b dist
+
+      - name: Smoke test packaged executable (Linux/macOS)
+        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && runner.os != 'Windows'
+        shell: bash
+        run: cd dist && ./JavSP --help
+
+      - name: Smoke test packaged executable (Windows)
+        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-Location dist
+          & .\JavSP.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload executable
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: JavSP-${{ matrix.os }}-3.12
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Optional Docker build and offline smoke test
+        if: inputs.docker_check && matrix.os == 'ubuntu-latest'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          docker build -f docker/Dockerfile -t javsp-ci:local .
+          docker run --rm --network none javsp-ci:local --help
+          docker run --rm --network none --entrypoint python javsp-ci:local -c "import sys, importlib.util; from pathlib import Path; assert sys.version_info[:2] == (3, 12); assert Path('/app/config.yml').is_file(); assert not Path('/app/.git').exists(); assert not Path('/app/cookies').exists(); assert importlib.util.find_spec('pytest') is None; print('Runtime layout verified')"
+
+      - name: Upload test reports
+        uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: basic-tests-${{ matrix.os }}-3.12
+          path: |
+            test-results.xml
+            JavSP.log
+            dependency-audit.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish-docker:
+    needs: test-basic-funcs
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker-build.yml

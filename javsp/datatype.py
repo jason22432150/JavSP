@@ -2,19 +2,19 @@
 import os
 import csv
 import json
-import shutil
 import logging
 from functools import cached_property
 
 from javsp.config import Cfg
 from javsp.lib import resource_path, detect_special_attr
+from javsp.fileops import move_no_replace, path_key
 
 
 logger = logging.getLogger(__name__)
 filemove_logger = logging.getLogger('filemove')
 
 
-def _unique_path_in_central_duplicate_folder(intended_dst: str, dup_root: str) -> str:
+def _unique_path_in_central_duplicate_folder(intended_dst: str, dup_root: str, reserved=()) -> str:
     """當 intended_dst 已被佔用時，在集中重複資料夾 dup_root 下產生尚未存在的目標路徑。
 
     檔名與 intended_dst 的檔名相同；若該檔已存在則依序嘗試 ``name (2).ext``、``name (3).ext`` …。
@@ -24,12 +24,12 @@ def _unique_path_in_central_duplicate_folder(intended_dst: str, dup_root: str) -
     base_name = os.path.basename(intended_dst)
     stem, ext = os.path.splitext(base_name)
     candidate = os.path.join(dup_root, base_name)
-    if not os.path.exists(os.path.abspath(candidate)):
+    if not os.path.lexists(candidate) and path_key(candidate) not in reserved:
         return candidate
     n = 2
     while n < 100000:
         candidate = os.path.join(dup_root, f'{stem} ({n}){ext}')
-        if not os.path.exists(os.path.abspath(candidate)):
+        if not os.path.lexists(candidate) and path_key(candidate) not in reserved:
             return candidate
         n += 1
     raise OSError(f'無法在重複影片資料夾內產生不重複檔名: {dup_root}')
@@ -190,50 +190,56 @@ class Movie:
 
     def rename_files(self, use_hardlink: bool = False) -> None:
         """根據命名規則移動（重命名）影片檔案。目標已存在且設定了 duplicate_video_folder 時，改存至該集中資料夾。"""
-        def move_file(src: str, dst: str):
-            """移動（重命名）檔案並記錄到日誌"""
-            dup_pool = Cfg().summarizer.path.duplicate_video_folder
-            abs_dst = os.path.abspath(dst)
-            if os.path.exists(abs_dst):
-                if dup_pool is not None:
-                    dup_root = os.path.abspath(os.fspath(dup_pool))
-                    dst = _unique_path_in_central_duplicate_folder(dst, dup_root)
-                    abs_dst = os.path.abspath(dst)
-                    logger.info(f'目標檔已存在，改存至集中重複資料夾: "{abs_dst}"')
-                else:
-                    raise FileExistsError(f'File exists: {abs_dst}')
-            if use_hardlink:
-                os.link(src, abs_dst)
-            else:
-                shutil.move(src, abs_dst)
-            try:
-                src_rel = os.path.relpath(src)
-            except ValueError:
-                # Windows：來源與 cwd 不同磁碟機時 relpath 會失敗，改顯示絕對路徑
-                src_rel = src
-            dst_name = os.path.basename(dst)
-            logger.info(f"重命名文件: '{src_rel}' -> '...{os.sep}{dst_name}'")
-            # 目前StreamHandler并未设置filter，为了避免显示中出现重复的日志，这里暂时只能用debug级别
-            filemove_logger.debug(f'移动（重命名）文件: \n  原路径: "{src}"\n  新路径: "{abs_dst}"')
+        self.new_paths = []
+        if not self.files:
+            raise ValueError('No source files to organize')
+        dup_pool = Cfg().summarizer.path.duplicate_video_folder
+        plan = []
+        reserved = set()
+        source_keys = {path_key(src) for src in self.files}
+        if len(source_keys) != len(self.files):
+            raise ValueError('Duplicate source paths')
 
-        new_paths = []
-        dir = os.path.dirname(self.files[0])
-        if len(self.files) == 1:
-            fullpath = self.files[0]
-            ext = os.path.splitext(fullpath)[1]
-            newpath = os.path.join(self.save_dir, self.basename + ext)
-            move_file(fullpath, newpath)
-            new_paths.append(newpath)
-        else:
-            for i, fullpath in enumerate(self.files, start=1):
-                ext = os.path.splitext(fullpath)[1]
-                newpath = os.path.join(self.save_dir, self.basename + f'-CD{i}' + ext)
-                move_file(fullpath, newpath)
-                new_paths.append(newpath)
-        self.new_paths = new_paths
-        if len(os.listdir(dir)) == 0:
-            #如果移动文件后目录为空则删除该目录
-            os.rmdir(dir)
+        # Validate all source and destination paths before moving any file.
+        for i, src in enumerate(self.files, start=1):
+            if os.path.islink(src) or not os.path.isfile(src):
+                raise OSError(f'Not a regular source file: {src}')
+            ext = os.path.splitext(src)[1]
+            suffix = f'-CD{i}' if len(self.files) > 1 else ''
+            dst = os.path.abspath(os.path.join(self.save_dir, self.basename + suffix + ext))
+            key = path_key(dst)
+            if key == path_key(src):
+                plan.append((src, dst))
+                reserved.add(key)
+                continue
+            if os.path.lexists(dst) or key in reserved or key in source_keys:
+                if dup_pool is None:
+                    raise FileExistsError(f'File exists: {dst}')
+                dup_root = os.path.abspath(os.fspath(dup_pool))
+                dst = _unique_path_in_central_duplicate_folder(dst, dup_root, reserved | source_keys)
+                key = path_key(dst)
+                logger.info('目標檔已存在，改存至集中重複資料夾: "%s"', dst)
+            if not os.path.isdir(os.path.dirname(dst)):
+                raise FileNotFoundError(os.path.dirname(dst))
+            reserved.add(key)
+            plan.append((src, dst))
+
+        for src, dst in plan:
+            if path_key(src) != path_key(dst):
+                move_no_replace(src, dst, hardlink=use_hardlink)
+            self.new_paths.append(dst)
+            filemove_logger.debug('整理檔案: "%s" -> "%s"', src, dst)
+
+        # Directory cleanup is best-effort, never remove the working/output directory.
+        if not use_hardlink:
+            protected = {path_key(os.getcwd()), path_key(self.save_dir)}
+            for directory in {os.path.abspath(os.path.dirname(src)) for src, _ in plan}:
+                if path_key(directory) not in protected:
+                    try:
+                        os.rmdir(directory)
+                    except OSError:
+                        logger.debug('保留來源資料夾: %s', directory)
+
 
 
 class GenreMap(dict):
