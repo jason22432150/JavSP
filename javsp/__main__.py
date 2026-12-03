@@ -22,7 +22,9 @@ from javsp.cropper import Cropper, get_cropper
 
 logger = logging.getLogger('main')
 
-from javsp.logging_setup import setup_file_logging
+from javsp.logging_setup import setup_file_logging, setup_console_logging
+from javsp.output.console import make_console
+from javsp.output.options import parse_output_options
 from javsp.reporting import (
     CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
 )
@@ -367,7 +369,7 @@ def process_poster(movie: Movie):
             fanart_cropped = add_label_to_poster(fanart_cropped, UNCENSORED_MARK_FILE, LabelPostion.BOTTOM_LEFT)
     fanart_cropped.save(movie.poster_file)
 
-def RunNormalMode(all_movies):
+def RunNormalMode(all_movies, *, show_progress=True):
     """普通整理模式；回傳每部片的 Excel 紀錄列表（含刮削失敗列）。"""
     def check_step(result, msg='步骤错误'):
         """检查一个整理步骤的结果，并负责更新tqdm的进度"""
@@ -376,7 +378,7 @@ def RunNormalMode(all_movies):
         else:
             raise Exception(msg + '\n')
 
-    outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False)
+    outer_bar = tqdm(all_movies, desc='整理影片', ascii=True, leave=False, disable=not show_progress)
     total_step = 6
     if Cfg().translator.engine:
         total_step += 1
@@ -392,7 +394,7 @@ def RunNormalMode(all_movies):
                 # 初始化本次循环要整理影片任务
                 filenames = [os.path.split(i)[1] for i in movie.files]
                 logger.info('正在整理: ' + ', '.join(filenames))
-                inner_bar = tqdm(total=total_step, desc='步骤', ascii=True, leave=False)
+                inner_bar = tqdm(total=total_step, desc='處理步驟', ascii=True, leave=False, disable=not show_progress)
                 # 依次执行各个步骤
                 inner_bar.set_description(f'启动并发任务')
                 all_info, crawl_reports = parallel_crawler(movie, inner_bar)
@@ -593,27 +595,31 @@ def entry():
     if callable(reconfigure):
         reconfigure(encoding='utf-8')
     pretty_errors.configure(display_link=True)
-    from javsp.print import TqdmOut
+    import javsp.print  # Temporary legacy print coordination; removed in P09.3.
+
+    options = parse_output_options()
+    # Preserve plain output for redirected streams and legacy colorama messages.
+    colorama.init(autoreset=True, strip=True if options.plain or options.no_color
+                  or 'NO_COLOR' in os.environ else None)
+    console = make_console(plain=options.plain, no_color=options.no_color)
+    show_progress = console.is_terminal and options.output_mode != 'quiet'
+    # 日誌固定於啟動目錄，避免 chdir 後改變位置。
+    log_path = setup_file_logging()
+    setup_console_logging(console, options.output_mode, coordinate_progress=show_progress)
 
     try:
         Cfg()
     except ValidationError as e:
-        print(e.errors())
-        exit(1)
-
-    # 在 chdir 到掃描目錄前建立日誌檔，落在啟動時的 cwd
-    log_path = setup_file_logging()
-    for handler in logging.getLogger().handlers:
-        if type(handler) == logging.StreamHandler:
-            handler.stream = TqdmOut
+        # Pydantic error input may include credentials; do not print input values.
+        for issue in e.errors(include_input=False, include_context=False, include_url=False):
+            logger.error('設定欄位 %s：%s', '.'.join(map(str, issue['loc'])), issue['type'])
+        sys.exit(1)
 
     global actressAliasMap
     if Cfg().crawler.normalize_actress_name:
         actressAliasFilePath = resource_path("data/actress_alias.json")
         with open(actressAliasFilePath, "r", encoding="utf-8") as file:
             actressAliasMap = json.load(file)
-
-    colorama.init(autoreset=True)
 
     # 检查更新
     version_info = 'JavSP ' + getattr(sys, 'javsp_version', '未知版本/从代码运行')
@@ -628,15 +634,15 @@ def entry():
     import_crawlers()
     os.chdir(root)
 
-    print(f'扫描影片文件...')
+    logger.info('開始掃描目錄')
     recognized = scan_movies(root)
     movie_count = len(recognized)
     recognize_fail = []
     error_exit(movie_count, '未找到影片文件')
-    logger.info(f'扫描影片文件：共找到 {movie_count} 部影片')
+    logger.info('掃描完成：共找到 %d 個項目', movie_count)
     if Cfg().scanner.manual:
         reviewMovieID(recognized, root)
-    scrape_records = RunNormalMode(recognized + recognize_fail)
+    scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress)
     excel_path = write_scrape_excel(scrape_records)
     if excel_path:
         print()

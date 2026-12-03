@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 import os
 import sys
 from typing import TextIO
@@ -39,10 +40,11 @@ def make_console(*, stream: TextIO | None = None, plain: bool = False,
 class ConsoleHandler(logging.Handler):
     """Concise human-facing output; detailed tracebacks belong in the file log."""
 
-    def __init__(self, console: Console, mode: str = 'normal'):
+    def __init__(self, console: Console, mode: str = 'normal', *, coordinate_progress=False):
         super().__init__(MODE_LEVELS[mode])
         self.console = console
         self.mode = mode
+        self.coordinate_progress = coordinate_progress
         self.clock = logging.Formatter(datefmt='%H:%M:%S')
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -63,6 +65,12 @@ class ConsoleHandler(logging.Handler):
             # Exception text and locals can contain sensitive data; show only the type.
             if record.exc_info and record.exc_info[0]:
                 text.append(' (' + single_line(record.exc_info[0].__name__) + ')', style='dim')
-            self.console.print(text, soft_wrap=True)
+            if self.coordinate_progress:
+                from tqdm import tqdm
+                context = tqdm.external_write_mode(file=self.console.file)
+            else:
+                context = nullcontext()
+            with context:
+                self.console.print(text, soft_wrap=True)
         except Exception:
             self.handleError(record)

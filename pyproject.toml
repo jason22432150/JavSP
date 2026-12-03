@@ -18,6 +18,7 @@ dynamic = ["version"]
 dependencies = [
   "cloudscraper==1.2.71",
   "colorama==0.4.4",
+  "rich>=14,<16",
   "packaging>=24.0,<27",
   "pillow>=13.0.0,<14",
   "pretty-errors==1.2.19",

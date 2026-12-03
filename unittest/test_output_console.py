@@ -57,3 +57,52 @@ def test_no_color_for_redirected_output():
     console = make_console(stream=io.StringIO())
     assert not console.is_terminal
     assert console.color_system is None
+
+
+def test_output_options_coexist_with_existing_config_flags():
+    from javsp.output.options import parse_output_options
+    opts = parse_output_options(['-c', 'config.yml', '--output-mode', 'debug',
+                                 '--plain', '--no-color', '--oscanner.input_directory', '/tmp'])
+    assert opts.output_mode == 'debug'
+    assert opts.plain and opts.no_color
+
+
+def test_output_options_default():
+    from javsp.output.options import parse_output_options
+    opts = parse_output_options([])
+    assert opts.output_mode == 'normal'
+    assert not opts.plain and not opts.no_color
+
+
+def test_invalid_mode_rejected():
+    from javsp.output.options import parse_output_options
+    with pytest.raises(SystemExit) as error:
+        parse_output_options(['--output-mode', 'invalid'])
+    assert error.value.code == 2
+
+
+def test_console_setup_replaces_default_and_preserves_file(tmp_path, monkeypatch):
+    from javsp.logging_setup import setup_console_logging
+    root = logging.RootLogger(logging.DEBUG)
+    old = logging.StreamHandler(io.StringIO())
+    file_handler = logging.FileHandler(tmp_path / 'file.log', encoding='utf-8')
+    root.addHandler(old)
+    root.addHandler(file_handler)
+    monkeypatch.setattr('javsp.logging_setup.logging.getLogger', lambda: root)
+    try:
+        stream = io.StringIO()
+        console = make_console(stream=stream, plain=True)
+        setup_console_logging(console, 'normal')
+        setup_console_logging(console, 'quiet')
+        root.info('file-only')
+        root.warning('important')
+        file_handler.flush()
+        assert old not in root.handlers
+        assert len([h for h in root.handlers if isinstance(h, ConsoleHandler)]) == 1
+        assert 'file-only' not in stream.getvalue()
+        assert 'important' in stream.getvalue()
+        assert 'file-only' in (tmp_path / 'file.log').read_text(encoding='utf-8')
+    finally:
+        for handler in root.handlers[:]:
+            root.removeHandler(handler)
+            handler.close()

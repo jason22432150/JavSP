@@ -10,3 +10,7 @@ Goal: improve readability without changing processing behavior. Default Traditio
 6. P09.8: noninteractive, Linux, Windows, macOS and Docker acceptance.
 
 The first commit deliberately does not change the CLI runtime: the new dependency is resolved on the development branch only, then its lockfile is reviewed and committed before integration. Daily CI remains Ubuntu Python 3.12. No changes to processing, network integration or file-moving behavior are planned.
+
+## P09.1 acceptance and P09.2 integration
+
+Run 47018402509: 90 tests passed; 78 packages audited with zero known findings. Rich 15.0.0 and its two new dependencies were adopted after independent SHA-256 verification (8d940ee5cdb8b010f2ca4daf8cbef542f326fc56e1da0b07e975b0cba1ffe08e). The CLI now accepts --output-mode, --plain and --no-color. Rich replaces the standard console handler while the file handler retains DEBUG records. Normal and verbose currently differ by logger name; detailed step events are planned later. Quiet suppresses INFO logging, not all legacy prompts and summaries. The legacy global print adapter and tqdm remain temporarily for compatibility. Only the two main progress bars are explicitly disabled for plain/redirected/quiet output; remaining nested progress and direct prints need P09.3/P09.4 review. Configuration validation shows field paths and error types without raw input values. No complete secret redaction or logging rotation is claimed yet.

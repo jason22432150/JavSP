@@ -39,3 +39,17 @@ def setup_file_logging(log_name: str = 'JavSP.log') -> str:
     if root.level > logging.DEBUG or root.level == logging.NOTSET:
         root.setLevel(logging.DEBUG)
     return log_path
+
+
+def setup_console_logging(console, mode='normal', *, coordinate_progress=False):
+    """Replace the default terminal handler only; preserve file logging."""
+    from javsp.output.console import ConsoleHandler
+
+    root = logging.getLogger()
+    for handler in root.handlers[:]:
+        if type(handler) is logging.StreamHandler or isinstance(handler, ConsoleHandler):
+            root.removeHandler(handler)
+            handler.close()
+    handler = ConsoleHandler(console, mode, coordinate_progress=coordinate_progress)
+    root.addHandler(handler)
+    return handler
