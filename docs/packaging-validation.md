@@ -15,3 +15,7 @@ Run 47013145031 passed the offline container checks, 81 tests and a zero-finding
 ## Cross-platform acceptance (2026-12-03)
 
 Run 47013671299: Ubuntu, Windows and macOS 15 each passed 81 offline tests, CLI import/help, executable packaging and packaged help. The Ubuntu audit reported no known vulnerabilities in 75 packages. Docker publishing was skipped, as intended for a branch. Ordinary branch pushes again use Ubuntu only; enable cross_platform in a manual run for all three platforms, or docker_check for a local image check. Tag runs require all three platform jobs before the Docker publication job. Actual registry publication and external network workloads have not been exercised.
+
+## Final daily CI cleanup
+
+Run 47014152758 passed the restored single Ubuntu job; packaging, optional Docker and publication steps were skipped as intended. The obsolete Poetry direnv configuration is replaced with activation of an existing uv .venv only, without automatic installations. README installation uses uv sync --locked. Python 3.12 remains the recommended version; actual registry publication and external integration tests remain outside this offline acceptance.

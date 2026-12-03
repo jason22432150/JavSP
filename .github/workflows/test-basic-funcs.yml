@@ -45,6 +45,10 @@ jobs:
           enable-cache: true
           python-version: 3.12
 
+      - name: Check direnv shell syntax
+        if: runner.os == 'Linux'
+        run: bash -n .envrc
+
       - name: Verify lockfile is current
         run: uv lock --check
 

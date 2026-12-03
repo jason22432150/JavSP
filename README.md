@@ -110,7 +110,7 @@ uv python install 3.12
 uv python pin 3.12
 
 # 3) 依照 uv.lock 建立/同步虛擬環境（.venv）
-uv sync
+uv sync --locked
 
 # 4) 基本驗證
 uv run javsp -h
