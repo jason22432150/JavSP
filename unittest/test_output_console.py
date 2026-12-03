@@ -435,3 +435,12 @@ def test_output_demo_is_synthetic_and_respects_mode(mode):
     assert ('INFO' in output) == (mode != 'quiet')
     assert ('DEBUG' in output) == (mode == 'debug')
     assert '\x1b' not in output
+
+
+
+def test_redaction_is_idempotent():
+    from javsp.output.sanitize import redact
+    value = 'password=example-secret token=another-secret'
+    once = redact(value)
+    assert once == 'password=[REDACTED] token=[REDACTED]'
+    assert redact(once) == once

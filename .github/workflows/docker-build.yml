@@ -26,6 +26,7 @@ jobs:
       - name: Verify release image offline
         run: |
           docker run --rm --network none javsp-release:local --help
+          python3 tools/check_output_demo.py --docker-image javsp-release:local
           docker run --rm --network none --entrypoint python javsp-release:local -c "import sys, importlib.util; from pathlib import Path; assert sys.version_info[:2] == (3, 12); assert Path('/app/config.yml').is_file(); assert not Path('/app/.git').exists(); assert not Path('/app/cookies').exists(); assert importlib.util.find_spec('pytest') is None"
 
       - name: Log in to GitHub Container Registry

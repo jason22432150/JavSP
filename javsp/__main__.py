@@ -630,6 +630,17 @@ def entry():
         render_demo(make_console(plain=options.plain, no_color=options.no_color),
                     options.output_mode)
         return
+    if options.report_cleanup:
+        from javsp.output.retention import DEFAULT_KEEP, run_cleanup
+        console = make_console(plain=options.plain, no_color=options.no_color)
+        try:
+            run_cleanup(console, Path.cwd() / 'reports',
+                        options.report_keep if options.report_keep is not None else DEFAULT_KEEP,
+                        apply=options.report_cleanup == 'apply')
+        except (OSError, ValueError):
+            console.print('E6001 報告清理未完成；請檢查目錄及權限，部分報告可能已清理。')
+            sys.exit(1)
+        return
     pretty_errors.configure(display_link=True)
     # Preserve plain output for redirected streams and legacy colorama messages.
     colorama.init(autoreset=True, strip=True if options.plain or options.no_color

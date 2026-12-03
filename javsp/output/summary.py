@@ -88,12 +88,8 @@ def render_summary(console, summary):
         console.print(Text(line), soft_wrap=True)
 
 
-def write_session_reports(root: Path, summary: SessionSummary) -> Path:
-    """Write unique run directory; no source filenames, URLs or raw exception text."""
-    root = Path(root)
-    root.mkdir(parents=True, exist_ok=True)
-    prefix = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-')
-    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
+def report_contents(summary: SessionSummary) -> dict[str, str]:
+    """Canonical report content, also used to verify cleanup candidates."""
     payload = {
         'schema_version': 1,
         'total': summary.total,
@@ -112,11 +108,20 @@ def write_session_reports(root: Path, summary: SessionSummary) -> Path:
             errors.append(f'#{item.index} [{info.code}] {info.title}｜建議：{info.advice}')
     if len(errors) == 1:
         errors.append('無失敗紀錄')
-    for name, text in (
-        ('summary.txt', '\n'.join(summary_lines(summary)) + '\n'),
-        ('errors.txt', '\n'.join(errors) + '\n'),
-        ('session.json', json.dumps(payload, ensure_ascii=False, indent=2) + '\n'),
-    ):
+    return {
+        'summary.txt': '\n'.join(summary_lines(summary)) + '\n',
+        'errors.txt': '\n'.join(errors) + '\n',
+        'session.json': json.dumps(payload, ensure_ascii=False, indent=2) + '\n',
+    }
+
+
+def write_session_reports(root: Path, summary: SessionSummary) -> Path:
+    """Write unique run directory; no source filenames, URLs or raw exception text."""
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    prefix = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-')
+    directory = Path(tempfile.mkdtemp(prefix=prefix, dir=root))
+    for name, text in report_contents(summary).items():
         with (directory / name).open('x', encoding='utf-8', newline='\n') as stream:
             stream.write(text)
     return directory
