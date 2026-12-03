@@ -106,3 +106,58 @@ def test_console_setup_replaces_default_and_preserves_file(tmp_path, monkeypatch
         for handler in root.handlers[:]:
             root.removeHandler(handler)
             handler.close()
+
+
+def test_legacy_adapter_import_preserves_builtin_print():
+    import builtins
+    import importlib
+    original = builtins.print
+    adapter = importlib.import_module('javsp.print')
+    importlib.reload(adapter)
+    assert builtins.print is original
+
+
+def test_explicit_legacy_adapter_preserves_print_parameters():
+    from javsp.print import flex_print
+    stream = io.StringIO()
+    flex_print('a', 'b', sep='|', end='!', file=stream, flush=True)
+    assert stream.getvalue() == 'a|b!'
+
+
+def test_literal_write_line_preserves_stdout_and_escapes_controls(capsys):
+    from javsp.output.console import write_line
+    write_line('[red]測試[/red]\x1b[2J\nnext')
+    write_line()
+    output = capsys.readouterr()
+    assert output.out == '[red]測試[/red]\\x1b[2J\\x0anext\n\n'
+    assert output.err == ''
+
+
+def test_literal_write_line_coordinates_existing_progress(monkeypatch):
+    from contextlib import contextmanager
+    from tqdm import tqdm
+    from javsp.output.console import write_line
+    stream = io.StringIO()
+    events = []
+
+    @contextmanager
+    def guard(*, file):
+        assert file is stream
+        events.append('before')
+        yield
+        events.append('after')
+
+    monkeypatch.setattr(tqdm, 'external_write_mode', guard)
+    write_line('message', stream=stream)
+    assert events == ['before', 'after']
+    assert stream.getvalue() == 'message\n'
+
+
+def test_main_import_keeps_builtin_print_in_fresh_process():
+    import subprocess
+    import sys
+    result = subprocess.run([sys.executable, '-c',
+        'import builtins; original = builtins.print; import javsp.__main__; '
+        'import javsp.print; assert builtins.print is original'],
+        capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr

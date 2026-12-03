@@ -11,7 +11,6 @@ import logging
 import subprocess
 from datetime import datetime
 from packaging import version
-from colorama import Style
 import importlib.metadata as meta
 
 
@@ -19,6 +18,7 @@ from javsp.web.base import *
 from javsp.lib import re_escape, resource_path
 
 from javsp.scan_paths import get_scan_dir, select_folder
+from javsp.output.console import write_line
 
 __all__ = ['select_folder', 'get_scan_dir', 'remove_trail_actor_in_title',
            'shutdown', 'CLEAR_LINE', 'check_update', 'split_by_punc']
@@ -123,15 +123,15 @@ def check_update(allow_check=True, auto_update=True):
             info_width = 0
         terminal_width = shutil.get_terminal_size().columns
         display_width = min(max(title_width, info_width) + 6, terminal_width)
-        print('=' * display_width)
+        write_line('=' * display_width)
         for line in title:
-            print(align_center(line, display_width))
+            write_line(align_center(line, display_width))
         if info:
-            print('-' * display_width)
+            write_line('-' * display_width)
             for line in info:
-                print(line)
-        print('=' * display_width)
-        print('')
+                write_line(line)
+        write_line('=' * display_width)
+        write_line()
 
     # 使用pyinstaller打包exe时生成hook，运行时由该hook将版本信息注入到sys中
     local_version = meta.version('javsp')
@@ -141,7 +141,7 @@ def check_update(allow_check=True, auto_update=True):
     if allow_check:
         api_url = 'https://api.github.com/repos/Yuukiy/JavSP/releases/latest'
         release_url = 'https://github.com/Yuukiy/JavSP/releases/latest'
-        print('正在检查更新...', end='')
+        logger.info('正在檢查更新')
         try:
             data = request_get(api_url, timeout=3).json()
             latest_version = data['tag_name']
@@ -157,7 +157,6 @@ def check_update(allow_check=True, auto_update=True):
     else:
         update_status = 'disallow'
     # 根据检查更新的情况输出软件版本信息和更新信息
-    print(CLEAR_LINE, end='')
     if update_status == 'disallow':
         title = f'Jav Scraper Package: {local_version}'
         print_header([title])
@@ -182,7 +181,7 @@ def check_update(allow_check=True, auto_update=True):
             for line in lines:
                 if line.startswith('## '):
                     enable_msg_head = False
-                    changelog.append(Style.BRIGHT + line[3:] + Style.RESET_ALL)
+                    changelog.append(line[3:])
                 elif line.startswith('- '):
                     enable_msg_head = False
                     changelog.append(line)
@@ -202,7 +201,7 @@ def check_update(allow_check=True, auto_update=True):
                 logger.warning('自动更新失败，请重启程序再试或者手动下载更新')
                 logger.debug(e, exc_info=True)
             finally:
-                print()     # 输出空行，作为新旧程序的分隔
+                write_line()  # separate old and new process output
 
 
 def download_update(rel_info):

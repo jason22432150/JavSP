@@ -74,3 +74,11 @@ class ConsoleHandler(logging.Handler):
                 self.console.print(text, soft_wrap=True)
         except Exception:
             self.handleError(record)
+
+
+def write_line(value: object = '', *, stream: TextIO | None = None) -> None:
+    """Write one literal stdout line without changing builtins or injecting controls."""
+    from javsp.print import flex_print
+
+    stream = sys.stdout if stream is None else stream
+    flex_print(single_line(value), file=stream)

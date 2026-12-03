@@ -15,7 +15,6 @@ from typing import Dict, List, Tuple
 
 import colorama
 import pretty_errors
-from colorama import Fore, Style
 from tqdm import tqdm
 
 from javsp.cropper import Cropper, get_cropper
@@ -23,7 +22,7 @@ from javsp.cropper import Cropper, get_cropper
 logger = logging.getLogger('main')
 
 from javsp.logging_setup import setup_file_logging, setup_console_logging
-from javsp.output.console import make_console
+from javsp.output.console import make_console, write_line
 from javsp.output.options import parse_output_options
 from javsp.reporting import (
     CrawlerAttemptReport, format_crawl_failure_for_excel, print_crawl_session_summary,
@@ -317,9 +316,10 @@ def reviewMovieID(all_movies, root):
     logger.info('进入手动模式检查番号: ')
     for i, movie in enumerate(all_movies, start=1):
         id = repr(movie)[7:-2]
-        print(f'[{i}/{count}]\t{Fore.LIGHTMAGENTA_EX}{id}{Style.RESET_ALL}, 对应文件:')
+        write_line(f'[{i}/{count}] {id}，對應檔案：')
         relpaths = [os.path.relpath(i, root) for i in movie.files]
-        print('\n'.join(['  '+i for i in relpaths]))
+        for path in relpaths:
+            write_line('  ' + path)
         s = prompt("回车确认当前番号，或直接输入更正后的番号（如'ABC-123'或'cid:sqte00300'）", "更正后的番号")
         if not s:
             logger.info(f"已确认影片番号: {','.join(relpaths)}: {id}")
@@ -341,7 +341,7 @@ def reviewMovieID(all_movies, root):
             all_movies[i-1] = new_movie
             new_id = repr(new_movie)[7:-2]
             logger.info(f"已更正影片番号: {','.join(relpaths)}: {id} -> {new_id}")
-        print()
+        write_line()
 
 
 SUBTITLE_MARK_FILE = Image.open(os.path.abspath(resource_path('image/sub_mark.png')))
@@ -509,6 +509,7 @@ def RunNormalMode(all_movies, *, show_progress=True):
                 if inner_bar is not None:
                     inner_bar.close()
     finally:
+        outer_bar.close()
         print_crawl_session_summary(crawl_session)
     return export_records
 
@@ -595,7 +596,6 @@ def entry():
     if callable(reconfigure):
         reconfigure(encoding='utf-8')
     pretty_errors.configure(display_link=True)
-    import javsp.print  # Temporary legacy print coordination; removed in P09.3.
 
     options = parse_output_options()
     # Preserve plain output for redirected streams and legacy colorama messages.
@@ -645,11 +645,9 @@ def entry():
     scrape_records = RunNormalMode(recognized + recognize_fail, show_progress=show_progress)
     excel_path = write_scrape_excel(scrape_records)
     if excel_path:
-        print()
-        print('=' * 72)
-        print(f'Excel 報表輸出路徑: {excel_path}')
-        print('=' * 72)
-        print()
+        write_line()
+        write_line(f'Excel 報表輸出路徑：{excel_path}')
+        write_line()
 
     sys.exit(0)
 
