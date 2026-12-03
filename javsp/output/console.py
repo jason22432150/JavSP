@@ -10,6 +10,8 @@ from typing import TextIO
 from rich.console import Console
 from rich.text import Text
 
+from javsp.output.sanitize import redact, escape_controls, SafeHandlerErrors
+
 MODE_LEVELS = {
     'quiet': logging.WARNING,
     'normal': logging.INFO,
@@ -20,10 +22,7 @@ MODE_LEVELS = {
 
 def single_line(value: object) -> str:
     """Display external data literally and prevent terminal control injection."""
-    return ''.join(
-        f'\\x{ord(char):02x}' if ord(char) < 32 or 127 <= ord(char) <= 159 else char
-        for char in str(value)
-    )
+    return escape_controls(redact(value))
 
 
 def make_console(*, stream: TextIO | None = None, plain: bool = False,
@@ -37,7 +36,7 @@ def make_console(*, stream: TextIO | None = None, plain: bool = False,
                    markup=False, highlight=False, emoji=False)
 
 
-class ConsoleHandler(logging.Handler):
+class ConsoleHandler(SafeHandlerErrors, logging.Handler):
     """Concise human-facing output; detailed tracebacks belong in the file log."""
 
     def __init__(self, console: Console, mode: str = 'normal', *, coordinate_progress=False):

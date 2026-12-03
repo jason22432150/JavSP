@@ -144,7 +144,6 @@ jobs:
           name: basic-tests-${{ matrix.os }}-3.12
           path: |
             test-results.xml
-            JavSP.log
             dependency-audit.txt
           if-no-files-found: ignore
           retention-days: 7

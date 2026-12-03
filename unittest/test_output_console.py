@@ -341,3 +341,85 @@ def test_report_root_not_directory(tmp_path):
     with pytest.raises(OSError):
         write_session_reports(target, build_summary(0, [], 0))
     assert target.read_text(encoding='utf-8') == 'keep'
+
+
+@pytest.mark.parametrize('message,secret', [
+    ('Authorization: Bearer sample-auth-123', 'sample-auth-123'),
+    ("{'Cookie': 'sid=sample-cookie; other=value'}", 'sample-cookie'),
+    ('Set-Cookie: sid=sample-set; Secure', 'sample-set'),
+    ('password="sample secret with spaces"', 'sample secret with spaces'),
+    ("{'api_key': 'sample-key'}", 'sample-key'),
+    ('access_token=sample-access', 'sample-access'),
+    ('https://alice:sample-pass@example.invalid/resource?unrecognized=sample-query#frag', 'sample-pass'),
+    ('https://example.invalid/resource?unrecognized=sample-query#frag', 'sample-query'),
+    ('Bearer sample-bearer-123', 'sample-bearer-123'),
+])
+def test_redaction_patterns(message, secret):
+    from javsp.output.sanitize import redact
+    sanitized = redact(message)
+    assert secret not in sanitized
+    assert '[REDACTED]' in sanitized
+
+
+def test_debug_console_redacts_formatted_arguments():
+    output = render('debug', logging.DEBUG, 'password=sample-secret')
+    assert 'sample-secret' not in output and '[REDACTED]' in output
+    assert 'DEBUG' in output
+
+
+def test_redacting_formatter_preserves_record_and_sanitizes_exception():
+    from javsp.output.sanitize import RedactingFormatter
+    import sys
+    try:
+        raise ValueError('token=sample-exception')
+    except ValueError:
+        record = logging.LogRecord('test', logging.ERROR, __file__, 1,
+                                   'api_key=%s', ('sample-argument',), sys.exc_info())
+    formatted = RedactingFormatter('%(message)s').format(record)
+    assert 'sample-argument' not in formatted and 'sample-exception' not in formatted
+    assert 'Traceback' in formatted and 'ValueError' in formatted
+    assert record.args == ('sample-argument',) and record.exc_text is None
+
+
+def test_file_rotation_and_redaction(tmp_path, monkeypatch):
+    from javsp import logging_setup
+    from logging.handlers import RotatingFileHandler
+    root = logging.RootLogger(logging.DEBUG)
+    root.addHandler(logging.NullHandler())
+    noisy = {name: logging.Logger(name) for name in logging_setup.NOISY_THIRD_PARTY_LOGGERS}
+    monkeypatch.setattr(logging_setup.logging, 'getLogger',
+                        lambda name=None: root if name is None else noisy[name])
+    monkeypatch.setattr(logging_setup, 'LOG_MAX_BYTES', 256)
+    monkeypatch.setattr(logging_setup, 'LOG_BACKUP_COUNT', 2)
+    target = tmp_path / 'JavSP.log'
+    try:
+        logging_setup.setup_file_logging(target)
+        logging_setup.setup_file_logging(target)
+        handlers = [h for h in root.handlers if isinstance(h, RotatingFileHandler)]
+        assert len(handlers) == 1
+        for index in range(20):
+            root.info('event %s password=sample-file-secret %s', index, 'x' * 100)
+        handlers[0].flush()
+        logs = sorted(tmp_path.glob('JavSP.log*'))
+        assert len(logs) == 3
+        assert all('sample-file-secret' not in p.read_text(encoding='utf-8') for p in logs)
+        assert 'event 19' in target.read_text(encoding='utf-8')
+    finally:
+        for handler in root.handlers[:]:
+            root.removeHandler(handler)
+            handler.close()
+
+
+def test_handler_failure_does_not_dump_original_record(capsys):
+    from javsp.output.sanitize import SafeHandlerErrors
+    record = logging.LogRecord('test', logging.ERROR, __file__, 1,
+                               'secret=%s', ('sample-handler-secret',), None)
+    SafeHandlerErrors().handleError(record)
+    output = capsys.readouterr().err
+    assert '日誌輸出失敗' in output and 'sample-handler-secret' not in output
+
+
+def test_direct_output_redacts_known_credentials(capsys):
+    from javsp.output.console import write_line
+    write_line('token=sample-direct-secret')
+    assert 'sample-direct-secret' not in capsys.readouterr().out
