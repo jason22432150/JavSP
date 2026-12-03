@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/fix/stability-architecture') && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON((inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && '["ubuntu-latest","windows-latest","macos-15"]' || '["ubuntu-latest"]') }}
     env:
       PYTHONIOENCODING: utf-8
     steps:
@@ -74,7 +74,7 @@ jobs:
       - name: Audit locked dependencies
         id: dependency_audit
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
-        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.cross_platform && github.ref != 'refs/heads/fix/stability-architecture' }}
+        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') && !inputs.cross_platform }}
         shell: bash
         timeout-minutes: 5
         run: |
@@ -89,18 +89,17 @@ jobs:
           echo "::warning::Dependency audit reported findings or failed to execute. Review dependency-audit.txt before releasing."
           echo "Dependency audit needs review. See dependency-audit.txt in the test artifacts." >> "$GITHUB_STEP_SUMMARY"
 
-      # Temporary branch exception for P08 cross-platform acceptance; remove after validation.
       - name: Build executable
-        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/fix/stability-architecture'
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
         run: uv run --frozen python setup.py build_exe -b dist
 
       - name: Smoke test packaged executable (Linux/macOS)
-        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/fix/stability-architecture') && runner.os != 'Windows'
+        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && runner.os != 'Windows'
         shell: bash
         run: cd dist && ./JavSP --help
 
       - name: Smoke test packaged executable (Windows)
-        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/fix/stability-architecture') && runner.os == 'Windows'
+        if: (inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')) && runner.os == 'Windows'
         shell: pwsh
         run: |
           Set-Location dist
@@ -108,7 +107,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload executable
-        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/fix/stability-architecture'
+        if: inputs.cross_platform || startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: JavSP-${{ matrix.os }}-3.12

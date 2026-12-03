@@ -40,3 +40,8 @@ Run 47011052668 passed both sets of 81 offline tests and reported no known vulne
 ## Release workflow integration
 
 Version-tag CI now runs the dependency audit and offline test matrix before the Docker publication job. The standalone executable workflow is consolidated into the matrix; packaging is not a daily requirement. Manual cross-platform validation also requires a successful audit. Audit findings on ordinary development pushes remain advisory.
+
+
+## Final acceptance
+
+Run 47013671299 validated all three platforms with 81 tests each; the Ubuntu audit reported zero known vulnerabilities. This applies to the committed uv lockfile, not to the deprecated requirements.txt pins. Those pins have been removed to prevent accidental installation of the old dependency set. Use uv sync --locked instead.
