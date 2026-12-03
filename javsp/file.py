@@ -5,7 +5,7 @@ import re
 import ctypes
 import logging
 import itertools
-import json
+import time
 from sys import platform
 from typing import List
 
@@ -30,6 +30,7 @@ def scan_movies(root: str) -> List[Movie]:
 
     # 扫描所有影片文件并获取它们的番号
     failed_items.clear()
+    _sub_files.clear()
     scanner = Cfg().scanner
     dic = {}    # avid: [abspath1, abspath2...]
     small_videos = {}
@@ -37,23 +38,17 @@ def scan_movies(root: str) -> List[Movie]:
     ignore_folder_name_pattern = re.compile('|'.join(patterns)) if patterns else None
     extensions = {ext.lower() for ext in scanner.filename_extensions}
     for dirpath, dirnames, filenames in os.walk(root, onerror=lambda exc: logger.warning('無法掃描資料夾: %s', exc)):
-        dirnames.sort()
+        # os.walk already enumerates each directory. Inspect its entries here
+        # instead of listing every child a second time from its parent.
+        if scanner.skip_nfo_dir and os.path.normpath(dirpath) != os.path.normpath(root):
+            if any(name.lower().endswith('.nfo') for name in itertools.chain(filenames, dirnames)):
+                logger.debug('略過已有 NFO 的資料夾: %s', dirpath)
+                dirnames.clear()
+                continue
+        dirnames[:] = sorted(name for name in dirnames
+                             if ignore_folder_name_pattern is None
+                             or not ignore_folder_name_pattern.match(name))
         filenames.sort()
-        for name in dirnames.copy():
-            if ignore_folder_name_pattern is not None and ignore_folder_name_pattern.match(name):
-                dirnames.remove(name)
-            # 移除有 nfo 的資料夾（與上一段擇一；避免同一資料夾被 remove 兩次）
-            elif scanner.skip_nfo_dir:
-                sub = os.path.join(dirpath, name)
-                try:
-                    entries = os.listdir(sub)
-                except OSError as exc:
-                    logger.warning('無法讀取資料夾 %s: %s', sub, exc)
-                    dirnames.remove(name)
-                    continue
-                if any(entry.lower().endswith('.nfo') for entry in entries):
-                    logger.debug('略過已有 NFO 的資料夾: %s', sub)
-                    dirnames.remove(name)
 
         for file in filenames:
             ext = os.path.splitext(file)[1].lower()
@@ -101,7 +96,8 @@ def scan_movies(root: str) -> List[Movie]:
             logger.info(f"跳过了 {', '.join(has_avid)} 等{skipped_cnt}个小于指定大小的视频文件")
         else:
             logger.info(f"跳过了{skipped_cnt}个小于指定大小的视频文件")
-        logger.debug('跳过的视频文件如下:\n' + '\n'.join(skipped_files))
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug('跳过的视频文件如下:\n' + '\n'.join(skipped_files))
     # 检查是否有多部影片对应同一个番号
     non_slice_dup = {}  # avid: [abspath1, abspath2...]
     for avid, files in dic.copy().items():
@@ -246,23 +242,37 @@ def get_fmt_size(file_or_size) -> str:
 
 
 _sub_files = {}
+_SUB_CACHE_LIMIT = 32
+_SUB_CACHE_TTL = 60.0
 SUB_EXTENSIONS = ('.srt', '.ass')
+
+
 def find_subtitle_in_dir(folder: str, dvdid: str):
-    """在folder内寻找是否有匹配dvdid的字幕"""
-    folder_data = _sub_files.get(folder)
-    if folder_data is None:
-        # 此文件夹从未检查过时
-        folder_data = {}
-        for dirpath, dirnames, filenames in os.walk(folder):
-            for file in filenames:
-                basename, ext = os.path.splitext(file)
-                if ext.lower() in SUB_EXTENSIONS:
-                    match_id = get_id(basename)
-                    if match_id:
-                        folder_data[match_id.upper()] = os.path.join(dirpath, file)
-        _sub_files[folder] = folder_data
-    sub_file = folder_data.get(dvdid.upper())
-    return sub_file
+    """Find a subtitle using a bounded, expiring per-directory index."""
+    folder = os.path.abspath(folder)
+    key = dvdid.upper()
+    now = time.monotonic()
+    cached = _sub_files.pop(folder, None)
+    if cached is not None:
+        created, folder_data = cached
+        result = folder_data.get(key)
+        if now - created < _SUB_CACHE_TTL and (result is None or os.path.isfile(result)):
+            _sub_files[folder] = cached
+            return result
+
+    folder_data = {}
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames.sort()
+        for file in sorted(filenames):
+            basename, ext = os.path.splitext(file)
+            if ext.lower() in SUB_EXTENSIONS:
+                match_id = get_id(basename)
+                if match_id:
+                    folder_data[match_id.upper()] = os.path.join(dirpath, file)
+    _sub_files[folder] = (time.monotonic(), folder_data)
+    while len(_sub_files) > _SUB_CACHE_LIMIT:
+        del _sub_files[next(iter(_sub_files))]
+    return folder_data.get(key)
 
 
 if __name__ == "__main__":

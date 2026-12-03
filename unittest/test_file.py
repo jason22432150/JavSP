@@ -313,14 +313,14 @@ def test_scan_continues_after_unreadable_folder(tmp_path, monkeypatch):
     blocked = tmp_path / 'blocked'
     blocked.mkdir()
     (blocked / 'DEF-456.mp4').write_bytes(b'x')
-    original = os.listdir
+    original = os.scandir
 
-    def listdir(path):
+    def scandir(path):
         if os.fspath(path) == str(blocked):
             raise PermissionError(path)
         return original(path)
 
-    monkeypatch.setattr(file_mod.os, 'listdir', listdir)
+    monkeypatch.setattr(file_mod.os, 'scandir', scandir)
     movies = scan_movies(str(tmp_path))
     assert [movie.dvdid for movie in movies] == ['ABC-123']
 
@@ -346,3 +346,75 @@ def test_subtitle_extension_is_case_insensitive(tmp_path, monkeypatch):
     path = tmp_path / 'ABC-123.SRT'
     path.write_text('sample', encoding='utf-8')
     assert file_mod.find_subtitle_in_dir(str(tmp_path), 'ABC-123') == str(path)
+
+
+def test_scan_enumerates_each_directory_once(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+    from collections import Counter
+
+    cfg = file_mod.Cfg()
+    scanner = cfg.scanner.model_copy(update={'minimum_size': 1, 'skip_nfo_dir': True})
+    monkeypatch.setattr(file_mod, 'Cfg', lambda: cfg.model_copy(update={'scanner': scanner}))
+    folder = tmp_path / 'nested'
+    folder.mkdir()
+    (folder / 'ABC-123.mp4').write_bytes(b'x')
+    completed = tmp_path / 'completed'
+    completed.mkdir()
+    (completed / 'movie.NFO').write_bytes(b'x')
+    (completed / 'DEF-456.mp4').write_bytes(b'x')
+    descendant = completed / 'child'
+    descendant.mkdir()
+    (descendant / 'GHI-789.mp4').write_bytes(b'x')
+    calls = Counter()
+    original = os.scandir
+
+    def scandir(path):
+        calls[os.fspath(path)] += 1
+        return original(path)
+
+    monkeypatch.setattr(file_mod.os, 'scandir', scandir)
+    movies = scan_movies(str(tmp_path))
+    assert [movie.dvdid for movie in movies] == ['ABC-123']
+    assert calls == {str(tmp_path): 1, str(folder): 1, str(completed): 1}
+
+
+def test_subtitle_cache_refreshes_after_expiry(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    monkeypatch.setattr(file_mod, '_sub_files', {})
+    now = [100.0]
+    monkeypatch.setattr(file_mod.time, 'monotonic', lambda: now[0])
+    assert file_mod.find_subtitle_in_dir(str(tmp_path), 'ABC-123') is None
+    path = tmp_path / 'ABC-123.srt'
+    path.write_text('sample', encoding='utf-8')
+    now[0] += file_mod._SUB_CACHE_TTL + 1
+    assert file_mod.find_subtitle_in_dir(str(tmp_path), 'ABC-123') == str(path)
+    path.unlink()
+    assert file_mod.find_subtitle_in_dir(str(tmp_path), 'ABC-123') is None
+
+
+def test_subtitle_cache_is_bounded(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    monkeypatch.setattr(file_mod, '_sub_files', {})
+    monkeypatch.setattr(file_mod, '_SUB_CACHE_LIMIT', 2)
+    for name in ('one', 'two', 'three'):
+        folder = tmp_path / name
+        folder.mkdir()
+        file_mod.find_subtitle_in_dir(str(folder), 'ABC-123')
+    assert list(file_mod._sub_files) == [str(tmp_path / 'two'), str(tmp_path / 'three')]
+
+
+def test_subtitle_relative_cache_is_separated_by_working_directory(tmp_path, monkeypatch):
+    import javsp.file as file_mod
+
+    monkeypatch.setattr(file_mod, '_sub_files', {})
+    one = tmp_path / 'one'
+    two = tmp_path / 'two'
+    for folder in (one, two):
+        folder.mkdir()
+    (one / 'ABC-123.srt').write_text('sample', encoding='utf-8')
+    monkeypatch.chdir(one)
+    assert file_mod.find_subtitle_in_dir('.', 'ABC-123') == str(one / 'ABC-123.srt')
+    monkeypatch.chdir(two)
+    assert file_mod.find_subtitle_in_dir('.', 'ABC-123') is None
