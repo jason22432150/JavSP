@@ -146,3 +146,6 @@ chromedriver/
 # Local session reports and rotated logs
 reports/
 *.log.[0-9]*
+
+# config.yml
+config.yml
