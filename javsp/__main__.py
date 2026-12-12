@@ -10,6 +10,7 @@ from pydantic_extra_types.pendulum_dt import Duration
 import socket
 import requests
 import threading
+from contextvars import copy_context
 from urllib3.exceptions import NameResolutionError
 from typing import Dict, List, Tuple
 
@@ -23,6 +24,7 @@ logger = logging.getLogger('main')
 
 from javsp.logging_setup import setup_file_logging, setup_console_logging
 from javsp.output.console import make_console, write_line
+from javsp.output.item_log import item_log_scope
 from javsp.output.progress import BatchProgress, suppress_legacy_progress
 from javsp.output.errors import ERRORS, StepFailure, classify_error, log_error
 from javsp.output.summary import build_summary, render_summary, write_session_reports
@@ -164,13 +166,14 @@ def parallel_crawler(movie: Movie, tqdm_bar=None):
         # TODO: 抓取器如果带有parse_data_raw，说明它已经自行进行了重试处理，此时将重试次数设置为1
         if hasattr(sys.modules[mod], 'parse_data_raw'):
             th = threading.Thread(
-                target=wrapper, name=mod, args=(parser, info, 1, mod_partial)
+                target=copy_context().run, name=mod,
+                args=(wrapper, parser, info, 1, mod_partial)
             )
         else:
             th = threading.Thread(
-                target=wrapper,
+                target=copy_context().run,
                 name=mod,
-                args=(parser, info, Cfg().network.retry, mod_partial),
+                args=(wrapper, parser, info, Cfg().network.retry, mod_partial),
             )
         th.start()
         thread_meta.append((th, mod_partial))
@@ -397,133 +400,134 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None, report_root=N
     finished = False
     progress.start()
     try:
-        for movie in all_movies:
+        for index, movie in enumerate(all_movies, start=1):
             progress.begin_item(total_step)
             inner_bar = progress
             previous_count = len(export_records)
-            try:
-                # 初始化本次循环要整理影片任务
-                filenames = [os.path.split(i)[1] for i in movie.files]
-                logger.info('正在整理: ' + ', '.join(filenames))
-                # 依次执行各个步骤
-                inner_bar.set_description('處理資料')
-                all_info, crawl_reports = parallel_crawler(movie)
-                msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
-                # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
-                if not all_info:
-                    log_error(logger, ERRORS['E4001'], stage=progress.current_step,
-                              action='此項目失敗，繼續其他項目')
-                    logger.debug('%s', msg.strip())
-                    export_records.append(
-                        ScrapeExcelRecord(
-                            movie,
-                            False,
-                            format_crawl_failure_for_excel(crawl_reports),
-                            error_code='E4001',
+            with item_log_scope(logger, index, len(all_movies), movie.dvdid or movie.cid):
+                try:
+                    # 初始化本次循环要整理影片任务
+                    filenames = [os.path.split(i)[1] for i in movie.files]
+                    logger.info('正在整理: ' + ', '.join(filenames))
+                    # 依次执行各个步骤
+                    inner_bar.set_description('處理資料')
+                    all_info, crawl_reports = parallel_crawler(movie)
+                    msg = f'为其配置的{len(Cfg().crawler.selection[movie.data_src])}个抓取器均未获取到影片信息'
+                    # 單片抓取全失敗時略過該片，繼續處理批次內其他影片（不再中斷整個程序）
+                    if not all_info:
+                        log_error(logger, ERRORS['E4001'], stage=progress.current_step,
+                                  action='此項目失敗，繼續其他項目')
+                        logger.debug('%s', msg.strip())
+                        export_records.append(
+                            ScrapeExcelRecord(
+                                movie,
+                                False,
+                                format_crawl_failure_for_excel(crawl_reports),
+                                error_code='E4001',
+                            )
                         )
-                    )
-                    continue
-                inner_bar.update()
+                        continue
+                    inner_bar.update()
 
-                inner_bar.set_description('彙整資料')
-                has_required_keys = info_summary(movie, all_info)
-                check_step(has_required_keys, code='E4001')
+                    inner_bar.set_description('彙整資料')
+                    has_required_keys = info_summary(movie, all_info)
+                    check_step(has_required_keys, code='E4001')
 
-                if Cfg().translator.engine:
-                    inner_bar.set_description('翻譯資料')
-                    success = translate_movie_info(movie.info)
-                    check_step(success)
+                    if Cfg().translator.engine:
+                        inner_bar.set_description('翻譯資料')
+                        success = translate_movie_info(movie.info)
+                        check_step(success)
 
-                inner_bar.set_description('驗證輸出路徑')
-                generate_names(movie)
-                check_step(movie.save_dir, '无法按命名规则生成目标文件夹', 'E2007')
-                if not os.path.exists(movie.save_dir):
-                    os.makedirs(movie.save_dir)
+                    inner_bar.set_description('驗證輸出路徑')
+                    generate_names(movie)
+                    check_step(movie.save_dir, '无法按命名规则生成目标文件夹', 'E2007')
+                    if not os.path.exists(movie.save_dir):
+                        os.makedirs(movie.save_dir)
 
-                inner_bar.set_description('處理封面')
-                if Cfg().summarizer.cover.highres:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
-                else:
-                    cover_dl = download_cover(movie.info.covers, movie.fanart_file)
-                check_step(cover_dl, '下载封面图片失败', 'E5001')
-                cover, pic_path = cover_dl
-                # 确保实际下载的封面的url与即将写入到movie.info中的一致
-                if cover != movie.info.cover:
-                    movie.info.cover = cover
-                # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
-                if pic_path != movie.fanart_file:
-                    movie.fanart_file = pic_path
-                    actual_ext = os.path.splitext(pic_path)[1]
+                    inner_bar.set_description('處理封面')
+                    if Cfg().summarizer.cover.highres:
+                        cover_dl = download_cover(movie.info.covers, movie.fanart_file, movie.info.big_covers)
+                    else:
+                        cover_dl = download_cover(movie.info.covers, movie.fanart_file)
+                    check_step(cover_dl, '下载封面图片失败', 'E5001')
+                    cover, pic_path = cover_dl
+                    # 确保实际下载的封面的url与即将写入到movie.info中的一致
+                    if cover != movie.info.cover:
+                        movie.info.cover = cover
+                    # 根据实际下载的封面的格式更新fanart/poster等图片的文件名
+                    if pic_path != movie.fanart_file:
+                        movie.fanart_file = pic_path
+                        actual_ext = os.path.splitext(pic_path)[1]
+                        if movie.poster_file:
+                            movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+
+                    inner_bar.set_description('處理圖片')
                     if movie.poster_file:
-                        movie.poster_file = os.path.splitext(movie.poster_file)[0] + actual_ext
+                        process_poster(movie)
 
-                inner_bar.set_description('處理圖片')
-                if movie.poster_file:
-                    process_poster(movie)
+                    check_step(True)
 
-                check_step(True)
-
-                if Cfg().summarizer.extra_fanarts.enabled:
-                    scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
-                    inner_bar.set_description('處理附加圖片')
-                    if movie.info.preview_pics:
-                        extrafanartdir = movie.save_dir + '/extrafanart'
-                        # 重跑整理時目錄可能已存在
-                        os.makedirs(extrafanartdir, exist_ok=True)
-                        for (id, pic_url) in enumerate(movie.info.preview_pics):
-                            inner_bar.set_description("處理附加圖片")
-                            fanart_destination = f"{extrafanartdir}/{id}.png"
-                            try:
-                                info = download(pic_url, fanart_destination)
-                                if valid_pic(fanart_destination):
-                                    # 使用實際下載路徑；rate 在 tqdm 極短下載時可能為 None
-                                    filesize = get_fmt_size(fanart_destination)
-                                    width, height = get_pic_size(fanart_destination)
-                                    elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
-                                    rate = info.get('rate')
-                                    speed = (get_fmt_size(rate) + '/s') if rate is not None else 'N/A'
-                                    logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
-                                else:
-                                    logger.warning(f"剧照文件无效，已跳过: {id} {pic_url}")
+                    if Cfg().summarizer.extra_fanarts.enabled:
+                        scrape_interval = Cfg().summarizer.extra_fanarts.scrap_interval.total_seconds()
+                        inner_bar.set_description('處理附加圖片')
+                        if movie.info.preview_pics:
+                            extrafanartdir = movie.save_dir + '/extrafanart'
+                            # 重跑整理時目錄可能已存在
+                            os.makedirs(extrafanartdir, exist_ok=True)
+                            for (id, pic_url) in enumerate(movie.info.preview_pics):
+                                inner_bar.set_description("處理附加圖片")
+                                fanart_destination = f"{extrafanartdir}/{id}.png"
+                                try:
+                                    info = download(pic_url, fanart_destination)
+                                    if valid_pic(fanart_destination):
+                                        # 使用實際下載路徑；rate 在 tqdm 極短下載時可能為 None
+                                        filesize = get_fmt_size(fanart_destination)
+                                        width, height = get_pic_size(fanart_destination)
+                                        elapsed = time.strftime("%M:%S", time.gmtime(info['elapsed']))
+                                        rate = info.get('rate')
+                                        speed = (get_fmt_size(rate) + '/s') if rate is not None else 'N/A'
+                                        logger.info(f"已下载剧照{pic_url} {id}.png: {width}x{height}, {filesize} [{elapsed}, {speed}]")
+                                    else:
+                                        logger.warning(f"剧照文件无效，已跳过: {id} {pic_url}")
+                                        if os.path.isfile(fanart_destination):
+                                            os.remove(fanart_destination)
+                                except Exception as e:
+                                    # 單張失敗不中斷整批（例如 Prestige 地區限制 403、連線逾時）
+                                    logger.warning(f"下载剧照失败，已跳过: {id} {pic_url}: {e}")
                                     if os.path.isfile(fanart_destination):
-                                        os.remove(fanart_destination)
-                            except Exception as e:
-                                # 單張失敗不中斷整批（例如 Prestige 地區限制 403、連線逾時）
-                                logger.warning(f"下载剧照失败，已跳过: {id} {pic_url}: {e}")
-                                if os.path.isfile(fanart_destination):
-                                    try:
-                                        os.remove(fanart_destination)
-                                    except OSError:
-                                        pass
-                            time.sleep(scrape_interval)
-                    check_step(True)
+                                        try:
+                                            os.remove(fanart_destination)
+                                        except OSError:
+                                            pass
+                                time.sleep(scrape_interval)
+                        check_step(True)
 
-                inner_bar.set_description('寫入 NFO')
-                write_nfo(movie.info, movie.nfo_file)
-                check_step(True)
-                if Cfg().summarizer.move_files:
-                    inner_bar.set_description('移動檔案')
-                    movie.rename_files(Cfg().summarizer.path.hard_link)
+                    inner_bar.set_description('寫入 NFO')
+                    write_nfo(movie.info, movie.nfo_file)
                     check_step(True)
-                    logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
-                else:
-                    logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
+                    if Cfg().summarizer.move_files:
+                        inner_bar.set_description('移動檔案')
+                        movie.rename_files(Cfg().summarizer.path.hard_link)
+                        check_step(True)
+                        logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
+                    else:
+                        logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
 
-                if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
-                    time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
-                export_records.append(ScrapeExcelRecord(movie, True, ''))
-            except Exception as e:
-                # 單片任一步驟失敗（如封面下載失敗）時記錄並略過，避免中斷整批
-                reason = str(e).strip() or type(e).__name__
-                fallback = ('E2007' if progress.current_step == '驗證輸出路徑'
-                            and isinstance(e, ValueError) else 'E9001')
-                info = classify_error(e, fallback=fallback)
-                log_error(logger, info, stage=progress.current_step,
-                          action='此項目失敗，繼續其他項目；請確認相關檔案狀態', exc=e)
-                export_records.append(ScrapeExcelRecord(movie, False, reason, error_code=info.code))
-            finally:
-                if len(export_records) > previous_count:
-                    progress.finish_item(export_records[-1].scrape_success)
+                    if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
+                        time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())
+                    export_records.append(ScrapeExcelRecord(movie, True, ''))
+                except Exception as e:
+                    # 單片任一步驟失敗（如封面下載失敗）時記錄並略過，避免中斷整批
+                    reason = str(e).strip() or type(e).__name__
+                    fallback = ('E2007' if progress.current_step == '驗證輸出路徑'
+                                and isinstance(e, ValueError) else 'E9001')
+                    info = classify_error(e, fallback=fallback)
+                    log_error(logger, info, stage=progress.current_step,
+                              action='此項目失敗，繼續其他項目；請確認相關檔案狀態', exc=e)
+                    export_records.append(ScrapeExcelRecord(movie, False, reason, error_code=info.code))
+                finally:
+                    if len(export_records) > previous_count:
+                        progress.finish_item(export_records[-1].scrape_success)
         finished = True
     finally:
         progress.stop()

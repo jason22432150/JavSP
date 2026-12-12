@@ -444,3 +444,137 @@ def test_redaction_is_idempotent():
     once = redact(value)
     assert once == 'password=[REDACTED] token=[REDACTED]'
     assert redact(once) == once
+
+
+def test_item_log_boundaries_file_and_console(tmp_path, monkeypatch):
+    from javsp import logging_setup
+    from javsp.output.item_log import item_log_scope
+
+    root = logging.RootLogger(logging.DEBUG)
+    stream = io.StringIO()
+    noisy = {name: logging.Logger(name) for name in logging_setup.NOISY_THIRD_PARTY_LOGGERS}
+    monkeypatch.setattr(logging_setup.logging, 'getLogger',
+                        lambda name=None: root if name is None else noisy[name])
+    target = tmp_path / 'items.log'
+    try:
+        logging_setup.setup_file_logging(target)
+        logging_setup.setup_console_logging(make_console(stream=stream, plain=True), 'normal')
+        root.info('startup')
+        with item_log_scope(root, 1, 2, 'TEST-001'):
+            root.info('first info')
+            root.warning('first warning')
+            root.debug('private debug')
+        with pytest.raises(ValueError):
+            with item_log_scope(root, 2, 2, 'TEST-002'):
+                root.error('second error token=sample-secret')
+                raise ValueError('synthetic failure')
+        root.info('summary')
+        for output in (stream.getvalue(), target.read_text(encoding='utf-8')):
+            lines = output.splitlines()
+            assert sum('開始項目' in line for line in lines) == 2
+            assert sum('結束項目' in line for line in lines) == 2
+            assert '[1/2｜TEST-001]' in next(line for line in lines if 'first warning' in line)
+            assert '[2/2｜TEST-002]' in next(line for line in lines if 'second error' in line)
+            assert '[2/2｜TEST-002]' in next(line for line in lines if '結束項目' in line and 'TEST-002' in line)
+            assert 'TEST-' not in next(line for line in lines if 'startup' in line)
+            assert 'TEST-' not in next(line for line in lines if 'summary' in line)
+            assert 'sample-secret' not in output
+        assert 'private debug' not in stream.getvalue()
+        assert '[1/2｜TEST-001] private debug' in target.read_text(encoding='utf-8')
+    finally:
+        for handler in root.handlers[:]:
+            root.removeHandler(handler)
+            handler.close()
+
+
+def test_item_log_quiet_and_control_escaping():
+    from javsp.output.item_log import item_log_scope
+
+    stream = io.StringIO()
+    logger = logging.Logger('test.item', logging.DEBUG)
+    logger.addHandler(ConsoleHandler(make_console(stream=stream, plain=True), 'quiet'))
+    with item_log_scope(logger, 1, 1, 'TEST-001\x1b\n'):
+        logger.info('hidden')
+        logger.error('visible')
+    output = stream.getvalue()
+    assert '開始項目' not in output and '結束項目' not in output and 'hidden' not in output
+    assert r'[1/1｜TEST-001\x1b\x0a] visible' in output
+    assert '\x1b' not in output
+
+
+def test_timed_out_crawler_keeps_original_item_label(monkeypatch):
+    import sys
+    import threading
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from javsp import __main__ as main
+    from javsp.output.item_log import item_log_scope
+
+    stream = io.StringIO()
+    logger = logging.Logger('test.crawler', logging.DEBUG)
+    logger.addHandler(ConsoleHandler(make_console(stream=stream, plain=True), 'normal'))
+    monkeypatch.setattr(main, 'logger', logger)
+    release = threading.Event()
+    finished = threading.Event()
+    threads = []
+    def parser(info):
+        threads.append(threading.current_thread())
+        try:
+            if release.wait(5):
+                logger.warning('late crawler warning')
+        finally:
+            finished.set()
+
+    monkeypatch.setitem(sys.modules, 'javsp.web.testsite', SimpleNamespace(parse_data=parser))
+    cfg = SimpleNamespace(
+        crawler=SimpleNamespace(selection={'normal': [SimpleNamespace(value='testsite')]}),
+        network=SimpleNamespace(retry=1, timeout=timedelta(seconds=0)),
+    )
+    monkeypatch.setattr(main, 'Cfg', lambda: cfg)
+    try:
+        with item_log_scope(logger, 1, 2, 'TEST-001'):
+            _, reports = main.parallel_crawler(main.Movie('TEST-001'))
+            assert reports and not reports[0].success
+        with item_log_scope(logger, 2, 2, 'TEST-002'):
+            release.set()
+            assert finished.wait(5)
+            logger.error('second item error')
+        lines = stream.getvalue().splitlines()
+        assert '[1/2｜TEST-001] late crawler warning' in next(line for line in lines if 'late crawler warning' in line)
+        assert '[2/2｜TEST-002] second item error' in next(line for line in lines if 'second item error' in line)
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(5)
+
+
+def test_batch_item_boundaries_on_early_continue_and_exception(monkeypatch):
+    from types import SimpleNamespace
+    from javsp import __main__ as main
+
+    stream = io.StringIO()
+    console = make_console(stream=stream, plain=True)
+    logger = logging.Logger('test.batch', logging.DEBUG)
+    logger.addHandler(ConsoleHandler(console, 'normal'))
+    monkeypatch.setattr(main, 'logger', logger)
+    cfg = SimpleNamespace(
+        translator=SimpleNamespace(engine=None),
+        summarizer=SimpleNamespace(extra_fanarts=SimpleNamespace(enabled=False), move_files=False),
+        crawler=SimpleNamespace(selection={'normal': []}),
+    )
+    monkeypatch.setattr(main, 'Cfg', lambda: cfg)
+    first, second = main.Movie('TEST-001'), main.Movie('TEST-002')
+    first.files = ['first.mp4']
+    second.files = ['second.mp4']
+    def crawler(movie):
+        if movie is second:
+            raise ValueError('synthetic failure')
+        return {}, []
+    monkeypatch.setattr(main, 'parallel_crawler', crawler)
+    results = main.RunNormalMode([first, second], show_progress=False, console=console)
+    assert len(results) == 2 and not any(result.scrape_success for result in results)
+    output = stream.getvalue()
+    assert output.count('開始項目') == 2 and output.count('結束項目') == 2
+    assert output.index('[1/2｜TEST-001] ═') < output.index('first.mp4')
+    assert output.index('first.mp4') < output.index('[2/2｜TEST-002] ═')
+    assert '[2/2｜TEST-002]' in next(line for line in output.splitlines() if 'ERROR' in line and 'TEST-002' in line)
