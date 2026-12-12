@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.text import Text
 
 from javsp.output.sanitize import redact, escape_controls, SafeHandlerErrors
+from javsp.output.item_log import item_message
 
 MODE_LEVELS = {
     'quiet': logging.WARNING,
@@ -60,7 +61,7 @@ class ConsoleHandler(SafeHandlerErrors, logging.Handler):
             text.append(f'{label:<5} ', style=style)
             if self.mode in ('verbose', 'debug'):
                 text.append(single_line(record.name) + ': ', style='dim')
-            text.append(single_line(record.getMessage()))
+            text.append(single_line(item_message(record)))
             # Exception text and locals can contain sensitive data; show only the type.
             if record.exc_info and record.exc_info[0]:
                 text.append(' (' + single_line(record.exc_info[0].__name__) + ')', style='dim')

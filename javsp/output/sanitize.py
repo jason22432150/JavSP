@@ -4,6 +4,8 @@ import logging
 import re
 import sys
 
+from javsp.output.item_log import item_message
+
 REDACTED = '[REDACTED]'
 
 # Remove URL userinfo, all query parameters and fragments (including unknown keys).
@@ -49,7 +51,7 @@ class RedactingFormatter(logging.Formatter):
 
     def format(self, record):
         safe = copy.copy(record)
-        safe.msg = escape_controls(redact(record.getMessage()))
+        safe.msg = escape_controls(redact(item_message(record)))
         safe.args = ()
         # Do not reuse exception text cached by a different formatter.
         safe.exc_text = None
