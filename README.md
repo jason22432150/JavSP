@@ -21,6 +21,14 @@ uv run javsp --help
 uv run javsp --output-demo --plain
 ```
 
+直接執行掃描
+```bash
+uv python install 3.12
+uv python pin 3.12
+uv sync --locked
+uv run javsp -c ./config.yml
+```
+
 第一行確認 uv 已安裝；第二行準備 Python 3.12；第三行同步鎖定依賴與虛擬環境；第四行列出支援參數；第五行以虛構資料預覽日誌與摘要，不執行實際作業、不寫入日誌或報告，也不需要網路。若已有相容 Python，不必重複安裝。
 
 ## 設定與資料安全
