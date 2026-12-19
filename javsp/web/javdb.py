@@ -1,7 +1,9 @@
 """从JavDB抓取数据"""
 import os
 import re
+import time
 import logging
+from urllib.parse import urlsplit
 
 from javsp.web.base import Request, resp2html
 from javsp.web.exceptions import *
@@ -22,12 +24,23 @@ permanent_url = 'https://javdb.com'
 if Cfg().network.proxy_server is not None:
     base_url = permanent_url
 else:
-    base_url = str(Cfg().network.proxy_free[CrawlerID.javdb])
+    # 設定值經 URL 型別正規化後會帶結尾斜線，需去除，否則拼接網址與替換 permanent_url 時會出錯
+    base_url = str(Cfg().network.proxy_free[CrawlerID.javdb]).rstrip('/')
+
+# 未登入時 JavDB 的搜尋頁依 IP 限流：連續幾次後會被 302 導向 /login，約 7 分鐘後恢復（2026-12 實測）。
+# 冷卻期間不再發出搜尋請求，避免每部影片都白打一次而延長封鎖。詳情頁（FC2 除外）不受此限制。
+SEARCH_COOLDOWN_SECONDS = 420
+_search_blocked_until = 0.0
+
+
+def _is_search_url(url: str) -> bool:
+    """是否為站內搜尋頁（受匿名限流影響的頁面）"""
+    return urlsplit(url).path.rstrip('/').endswith('/search')
 
 
 def get_html_wrapper(url):
     """包装外发的request请求并负责转换为可xpath的html，同时处理Cookies无效等问题"""
-    global request, cookies_pool
+    global request, cookies_pool, _search_blocked_until
     r = request.get(url, delay_raise=True)
     if r.status_code == 200:
         # 发生重定向可能仅仅是域名重定向，因此还要检查url以判断是否被跳转到了登录页
@@ -50,8 +63,15 @@ def get_html_wrapper(url):
                 cookies_source = (item['profile'], item['site'])
                 logger.debug(f'未携带有效Cookies而发生重定向，尝试更换Cookies为: {cookies_source}')
                 return get_html_wrapper(url)
+            elif _is_search_url(url):
+                _search_blocked_until = time.time() + SEARCH_COOLDOWN_SECONDS
+                raise SiteBlocked(
+                    'JavDB: 未登入的搜尋次數已達上限（站方依 IP 限流，約 7 分鐘後恢復），'
+                    '且沒有可用的瀏覽器 Cookies；冷卻期間將略過 JavDB'
+                )
             else:
-                raise CredentialError('JavDB: 所有浏览器Cookies均已过期')
+                # FC2 等詳情頁未登入一律導向登入頁；由呼叫端退回使用搜尋結果卡片的資料
+                raise CredentialError('JavDB: 此頁面需要登入，且沒有可用的瀏覽器 Cookies')
         elif r.history and 'pay' in r.url.split('/')[-1]:
             raise SitePermissionError(f"JavDB: 此资源被限制为仅VIP可见: '{r.history[0].url}'")
         else:
@@ -102,11 +122,36 @@ def get_valid_cookies():
             logger.debug(f"{d['profile']}, {d['site']}: Cookies无效")
 
 
+def parse_actress(actors_tag) -> list:
+    """從詳情頁「演員」欄位篩選出女優。
+
+    JavDB 同時列出男女優，標記方式依登入狀態而異：
+    - 未登入：女優的 <a> 帶 class="actor-female"，男優無任何標記
+    - 已登入：名字後緊接 <strong>♀</strong> / <strong>♂</strong>
+
+    有 class 標記時只取 actor-female；否則逐一檢查緊鄰的符號（部分演員沒有符號，
+    不能假設 <a> 與 <strong> 數量一致），無符號者無法判定性別，保守地視為女優以免遺漏。
+    """
+    actor_links = actors_tag.xpath("a")
+    female_by_class = [a.text for a in actor_links if 'actor-female' in (a.get('class') or '').split()]
+    if female_by_class:
+        return female_by_class
+    actress = []
+    for actor_tag in actor_links:
+        gender = actor_tag.xpath("following-sibling::*[1][self::strong]/text()")
+        if not gender or gender[0].strip() == '♀':
+            actress.append(actor_tag.text)
+    return actress
+
+
 def parse_data(movie: MovieInfo):
     """从网页抓取并解析指定番号的数据
     Args:
         movie (MovieInfo): 要解析的影片信息，解析后的信息直接更新到此变量内
     """
+    remaining = _search_blocked_until - time.time()
+    if remaining > 0:
+        raise SiteBlocked(f'JavDB: 搜尋限流冷卻中，約 {int(remaining)} 秒後恢復，本次略過')
     # JavDB搜索番号时会有多个搜索结果，从中查找匹配番号的那个
     html = get_html_wrapper(f'{base_url}/search?q={movie.dvdid}')
     ids = list(map(str.lower, html.xpath("//div[@class='video-title']/strong/text()")))
@@ -180,15 +225,8 @@ def parse_data(movie: MovieInfo):
         # 判定影片有码/无码
         subsite = pre_id.split('?')[0]
         movie.uncensored = {'uncensored': True, 'tags':False}.get(subsite)
-    # JavDB目前同时提供男女优信息，根据用来标识性别的符号筛选出女优
     actors_tag = info.xpath("//strong[text()='演員:']/../span")[0]
-    # 部分演員沒有性別標記，不能假設 <a> 與 <strong> 數量一致，需逐一檢查緊鄰的標記；
-    # 無標記者無法判定性別，保守地視為女優以免遺漏
-    actress = []
-    for actor_tag in actors_tag.xpath("a"):
-        gender = actor_tag.xpath("following-sibling::*[1][self::strong]/text()")
-        if not gender or gender[0].strip() == '♀':
-            actress.append(actor_tag.text)
+    actress = parse_actress(actors_tag)
     magnet = container.xpath("//div[@class='magnet-name column is-four-fifths']/a/@href")
 
     movie.dvdid = dvdid
@@ -206,16 +244,12 @@ def parse_data(movie: MovieInfo):
 
 def parse_clean_data(movie: MovieInfo):
     """解析指定番号的影片数据并进行清洗"""
-    try:
-        parse_data(movie)
-        # 检查封面URL是否真的存在对应图片
-        if movie.cover is not None:
-            r = request.head(movie.cover)
-            if r.status_code != 200:
-                movie.cover = None
-    except SiteBlocked:
-        raise
-        logger.error('JavDB: 可能触发了反爬虫机制，请稍后再试')
+    parse_data(movie)
+    # 检查封面URL是否真的存在对应图片
+    if movie.cover is not None:
+        r = request.head(movie.cover)
+        if r.status_code != 200:
+            movie.cover = None
     if movie.genre_id and (not movie.genre_id[0].startswith('fc2?')):
         movie.genre_norm = genre_map.map(movie.genre_id)
         movie.genre_id = None   # 没有别的地方需要再用到，清空genre id（表明已经完成转换）
@@ -250,7 +284,6 @@ def collect_actress_alias(type=0, use_original=True):
             count = 0
             for actor in actors:
                 count += 1
-                actor_name = actor.xpath("strong/text()")[0].strip()
                 actor_url = actor.xpath("@href")[0]
                 # actor_url = f"https://javdb.com{actor_url}"  # 构造演员主页的完整URL
 
