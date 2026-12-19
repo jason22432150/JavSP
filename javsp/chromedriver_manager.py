@@ -19,6 +19,7 @@ import requests
 from packaging.version import InvalidVersion, Version
 
 from javsp.lib import resource_path
+from javsp.output.levels import log_success
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,7 @@ def _download_and_extract(url: str, root: Path, version: str) -> None:
     exe = _driver_exe(driver_dir)
     if not exe.is_file():
         raise RuntimeError(f'解壓後找不到 {exe}')
-    logger.info('ChromeDriver 已安裝至 %s（版本 %s）', driver_dir, version)
+    log_success(logger, 'ChromeDriver 已安裝至 %s（版本 %s）', driver_dir, version)
 
 
 def ensure_chromedriver() -> Optional[Path]:

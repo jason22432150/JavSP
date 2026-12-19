@@ -25,6 +25,7 @@ logger = logging.getLogger('main')
 from javsp.logging_setup import setup_file_logging, setup_console_logging
 from javsp.output.console import make_console, write_line
 from javsp.output.item_log import item_log_scope
+from javsp.output.levels import log_success
 from javsp.output.progress import BatchProgress, suppress_legacy_progress
 from javsp.output.errors import ERRORS, StepFailure, classify_error, log_error
 from javsp.output.summary import build_summary, render_summary, write_session_reports
@@ -509,9 +510,9 @@ def RunNormalMode(all_movies, *, show_progress=True, console=None, report_root=N
                         inner_bar.set_description('移動檔案')
                         movie.rename_files(Cfg().summarizer.path.hard_link)
                         check_step(True)
-                        logger.info(f'整理完成，相关文件已保存到: {movie.save_dir}\n')
+                        log_success(logger, f'整理完成，相关文件已保存到: {movie.save_dir}\n')
                     else:
-                        logger.info(f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
+                        log_success(logger, f'刮削完成，相关文件已保存到: {movie.nfo_file}\n')
 
                     if movie != all_movies[-1] and Cfg().crawler.sleep_after_scraping > Duration(0):
                         time.sleep(Cfg().crawler.sleep_after_scraping.total_seconds())

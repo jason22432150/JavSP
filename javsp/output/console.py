@@ -12,6 +12,9 @@ from rich.text import Text
 
 from javsp.output.sanitize import redact, escape_controls, SafeHandlerErrors
 from javsp.output.item_log import item_message
+from javsp.output.levels import SUCCESS
+
+LABEL_WIDTH = len('SUCCESS')
 
 MODE_LEVELS = {
     'quiet': logging.WARNING,
@@ -53,12 +56,14 @@ class ConsoleHandler(SafeHandlerErrors, logging.Handler):
                 ('FATAL', 'bold red') if record.levelno >= logging.CRITICAL else
                 ('ERROR', 'red') if record.levelno >= logging.ERROR else
                 ('WARN', 'yellow') if record.levelno >= logging.WARNING else
+                ('SUCCESS', 'green') if record.levelno >= SUCCESS else
                 ('INFO', 'cyan') if record.levelno >= logging.INFO else
                 ('DEBUG', 'dim')
             )
             text = Text()
             text.append(self.clock.formatTime(record, '%H:%M:%S') + '  ', style='dim')
-            text.append(f'{label:<5} ', style=style)
+            # 以最長標籤 SUCCESS 的寬度對齊，確保各層級的訊息欄位一致
+            text.append(f'{label:<{LABEL_WIDTH}} ', style=style)
             if self.mode in ('verbose', 'debug'):
                 text.append(single_line(record.name) + ': ', style='dim')
             text.append(single_line(item_message(record)))

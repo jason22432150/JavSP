@@ -11,6 +11,7 @@ from typing import Any, Dict, List
 
 from javsp.config import Cfg, ExcelSortOrder
 from javsp.datatype import Movie
+from javsp.output.levels import log_success
 
 logger = logging.getLogger(__name__)
 
@@ -223,5 +224,5 @@ def write_scrape_excel(records: List[ScrapeExcelRecord]) -> str | None:
             os.unlink(temp_path)
     ok = sum(1 for r in records if r.scrape_success)
     fail = len(records) - ok
-    logger.info('Excel 報表已寫入: %s（共 %s 列，成功 %s、失敗 %s）', out_abs, len(rows), ok, fail)
+    log_success(logger, 'Excel 報表已寫入: %s（共 %s 列，成功 %s、失敗 %s）', out_abs, len(rows), ok, fail)
     return out_abs

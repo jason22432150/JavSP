@@ -3,6 +3,7 @@ import logging
 import os
 from logging.handlers import RotatingFileHandler
 
+from javsp.output import levels  # noqa: F401  匯入即登記 SUCCESS 名稱，讓檔案日誌顯示 [SUCCESS]
 from javsp.output.sanitize import RedactingFormatter, SafeHandlerErrors
 
 LOG_MAX_BYTES = 10 * 1024 * 1024

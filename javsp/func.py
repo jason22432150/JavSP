@@ -19,6 +19,7 @@ from javsp.lib import re_escape, resource_path
 
 from javsp.scan_paths import get_scan_dir, select_folder
 from javsp.output.console import write_line
+from javsp.output.levels import log_success
 
 __all__ = ['select_folder', 'get_scan_dir', 'remove_trail_actor_in_title',
            'shutdown', 'CLEAR_LINE', 'check_update', 'split_by_punc']
@@ -225,7 +226,7 @@ def download_update(rel_info):
             # 解压下载的zip文件
             with zipfile.ZipFile(asset_name, 'r') as zip_ref:
                 zip_ref.extractall()
-            logger.info('更新完成，启动新版本程序...')
+            log_success(logger, '更新完成，启动新版本程序...')
             args = [sys.executable] + sys.argv[1:]
             p = subprocess.Popen(args, start_new_session=True)
             p.wait()

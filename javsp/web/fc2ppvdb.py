@@ -21,6 +21,7 @@ from javsp.web.exceptions import *
 from javsp.lib import strftime_to_minutes
 from javsp.datatype import MovieInfo
 from javsp.cookies import load_cookies_json
+from javsp.output.levels import log_success
 
 
 logger = logging.getLogger(__name__)
@@ -195,7 +196,7 @@ def _ensure_session() -> requests.Session:
     if _probe_auth(session):
         _session = session
         _logged_in = True
-        logger.info('fc2ppvdb: 已以既有 Cookie 登入')
+        log_success(logger, 'fc2ppvdb: 已以既有 Cookie 登入')
         return session
 
     # 3) 帳密登入（站點有 Turnstile，純 requests 常會失敗）
@@ -205,7 +206,7 @@ def _ensure_session() -> requests.Session:
         if _login_with_password(session, email, password):
             _session = session
             _logged_in = True
-            logger.info('fc2ppvdb: 帳密登入成功')
+            log_success(logger, 'fc2ppvdb: 帳密登入成功')
             return session
         logger.warning(
             'fc2ppvdb: requests 帳密登入失敗（多半是 Turnstile CAPTCHA）'
@@ -221,7 +222,7 @@ def _ensure_session() -> requests.Session:
                 if _probe_auth(session):
                     _session = session
                     _logged_in = True
-                    logger.info('fc2ppvdb: ChromeDriver 登入成功')
+                    log_success(logger, 'fc2ppvdb: ChromeDriver 登入成功')
                     return session
             except Exception as e:
                 logger.warning('fc2ppvdb: ChromeDriver 登入失敗: %s', e)

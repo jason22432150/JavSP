@@ -5,6 +5,7 @@ import logging
 import pytest
 
 from javsp.output.console import ConsoleHandler, make_console, single_line
+from javsp.output.levels import SUCCESS, log_success
 
 
 def render(mode, level, message, *, exc_info=None):
@@ -37,6 +38,38 @@ def test_output_modes(mode, level, visible):
     assert ('message' in output) is visible
     if visible and mode in ('verbose', 'debug'):
         assert 'test.module' in output
+
+
+@pytest.mark.parametrize('level,label', [
+    (logging.INFO, 'INFO'),
+    (SUCCESS, 'SUCCESS'),
+    (logging.WARNING, 'WARN'),
+    (logging.ERROR, 'ERROR'),
+])
+def test_each_level_has_distinct_label(level, label):
+    output = render('normal', level, 'message')
+    assert output.split()[1] == label
+
+
+def test_success_hidden_in_quiet_but_shown_in_normal():
+    assert 'message' not in render('quiet', SUCCESS, 'message')
+    assert 'message' in render('normal', SUCCESS, 'message')
+
+
+def test_log_success_uses_success_level_and_caller_location():
+    records = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    logger = logging.Logger('test.success', logging.DEBUG)
+    logger.addHandler(Collect())
+    log_success(logger, '完成 %s', 'x')
+    assert records[0].levelno == SUCCESS
+    assert logging.getLevelName(SUCCESS) == 'SUCCESS'
+    assert records[0].getMessage() == '完成 x'
+    assert records[0].funcName == 'test_log_success_uses_success_level_and_caller_location'
 
 
 def test_console_exception_shows_type_not_traceback():
